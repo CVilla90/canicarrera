@@ -37,13 +37,13 @@ export interface Scored {
 }
 
 /** 0-1. The weights here are the product's opinion, and the thing Stage 2b learns. */
-export function scoreRace(m: RaceMetrics): Scored {
+export function scoreRace(m: RaceMetrics, durationShift = 0): Scored {
   const parts: Record<string, number> = {};
 
   parts.duration =
-    m.duration < TASTE.durationIdeal[0]
-      ? remap(m.duration, TASTE.durationMin - 8, TASTE.durationIdeal[0], 0, 1)
-      : remap(m.duration, TASTE.durationIdeal[1], TASTE.durationMax + 8, 1, 0);
+    m.duration - durationShift < TASTE.durationIdeal[0]
+      ? remap(m.duration - durationShift, TASTE.durationMin - 8, TASTE.durationIdeal[0], 0, 1)
+      : remap(m.duration - durationShift, TASTE.durationIdeal[1], TASTE.durationMax + 8, 1, 0);
 
   parts.margin = remap(m.finishMargin, TASTE.marginBad, TASTE.marginIdeal, 0, 1);
 
@@ -109,7 +109,7 @@ export function curate(opts: CurateOptions): CurationResult {
   const evaluate = (seed: string): Candidate => {
     const spec = generateSpec(seed, generateOptions);
     const summary = simulate(spec);
-    return { seed, spec, summary, scored: scoreRace(summary.metrics) };
+    return { seed, spec, summary, scored: scoreRace(summary.metrics, spec.generator === 6 ? 20 : 0) };
   };
 
   if (exploration) {

@@ -8,8 +8,9 @@
  * ordinary scenery, and spectators.
  */
 import { COSMETIC, stream } from '@shared/rng.ts';
-import type { Track } from '@shared/track.ts';
-import type { PropExclusionZone } from './WorldLayout.ts';
+import type { SceneryCourse } from './WorldLayout.ts';
+export interface AttributionCourse extends SceneryCourse { tubeRadius:number; landmarks:readonly {s:number}[] }
+import { clearsPropExclusions, type PropExclusionZone } from './WorldLayout.ts';
 
 export const ATTRIBUTION_BILLBOARD_COUNT = 3;
 export const ATTRIBUTION_BILLBOARD_WIDTH = 6.8;
@@ -77,6 +78,7 @@ export interface AttributionLayout {
 export interface AttributionLayoutOptions {
   /** Set-piece intervals are selected before signs and always take priority. */
   exclusions?: readonly AttributionArcExclusion[];
+  propExclusions?: readonly PropExclusionZone[];
 }
 
 interface TrackSample {
@@ -90,7 +92,7 @@ const overlapsArc = (
   exclusion: AttributionArcExclusion,
 ): boolean => startS < exclusion.endS && endS > exclusion.startS;
 
-function sampleTrack(track: Track): TrackSample[] {
+function sampleTrack(track: AttributionCourse): TrackSample[] {
   const count = Math.max(1, Math.ceil(track.total / ATTRIBUTION_TRACK_SAMPLE_SPACING));
   const samples: TrackSample[] = [];
   for (let i = 0; i <= count; i++) {
@@ -108,7 +110,7 @@ function distance3(a: AttributionVec3, b: AttributionVec3): number {
 function nonLocalTrackClearance(
   position: AttributionVec3,
   s: number,
-  track: Track,
+  track: AttributionCourse,
   samples: readonly TrackSample[],
 ): number {
   let nearest = Infinity;
@@ -120,7 +122,7 @@ function nonLocalTrackClearance(
 }
 
 function placementAt(
-  track: Track,
+  track: AttributionCourse,
   samples: readonly TrackSample[],
   s: number,
   side: -1 | 1,
@@ -186,7 +188,7 @@ function clearsOtherBillboards(
  * the shot simply to satisfy a visual quota.
  */
 export function buildAttributionLayout(
-  track: Track,
+  track: AttributionCourse,
   seed: string,
   options: AttributionLayoutOptions = {},
 ): AttributionLayout {
@@ -217,6 +219,7 @@ export function buildAttributionLayout(
     for (const side of attempts) {
       const candidate = placementAt(track, samples, s, side);
       if (!candidate || !clearsOtherBillboards(candidate, billboards)) continue;
+      if(!clearsPropExclusions(candidate.position.x,candidate.position.z,candidate.radius,options.propExclusions??[])) continue;
       billboards.push(candidate);
       break;
     }

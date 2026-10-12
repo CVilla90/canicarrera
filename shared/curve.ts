@@ -23,7 +23,13 @@ const ALPHA = 0.5;
  */
 export const ARC_SAMPLES = 2000;
 
-export class Spline {
+/** A placed curve sampled by the shared physical arc table. */
+export interface Curve3 {
+  getPoint(t: number, out?: Vec3): Vec3;
+  getTangent(t: number, out?: Vec3): Vec3;
+}
+
+export class Spline implements Curve3 {
   readonly points: Vec3[];
 
   constructor(points: Vec3[]) {
@@ -144,14 +150,14 @@ export interface TrackFrame {
  * camera, the rings — asks questions in metres, never in spline-t.
  */
 export class ArcTable {
-  readonly spline: Spline;
+  readonly spline: Curve3;
   readonly pos: Vec3[] = [];
   readonly tan: Vec3[] = [];
   readonly cum: Float64Array;
   readonly total: number;
   readonly samples: number;
 
-  constructor(spline: Spline, samples = ARC_SAMPLES) {
+  constructor(spline: Curve3, samples = ARC_SAMPLES) {
     this.spline = spline;
     this.samples = samples;
     const cum = new Float64Array(samples + 1);

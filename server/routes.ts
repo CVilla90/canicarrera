@@ -2,17 +2,16 @@
  * The API surface from PLAN §2.
  *
  * The server's job is small and valuable: mint seeds, curate, register, log.
- * It never draws a pixel, which is why Stage 0 runs at 1 vCPU / 2 GiB and costs
- * the $1 base fee.
+ * It never draws a pixel. Start with 1 vCPU / 1 GiB and one Autoscale machine
+ * (or the smallest supported pairing); hosting usage is billed separately.
  */
 import { Router, type Request, type Response } from 'express';
 import { randomBytes } from 'node:crypto';
 
-import { curate } from '../shared/curate.ts';
-import { generateSpec } from '../shared/generator.ts';
-import { simulate } from '../shared/sim.ts';
+import { curateRaces as curate, generateRaceSpec as generateSpec, simulateRace as simulate, RaceGenerationError } from '../shared/publicRace.ts';
 import { normaliseSeed, randomSeed } from '../shared/rng.ts';
 import { SIM_VERSION, type RaceRecord } from '../shared/spec.ts';
+import { raceRequestFields, RaceInputError } from '../shared/raceLink.ts';
 import type {
   CreateRaceRequest,
   CreateRenderRequest,
@@ -107,17 +106,25 @@ export function createRouter({ store, telemetry, candidates }: RouteDeps): Route
     }
 
     const body = (req.body ?? {}) as CreateRaceRequest;
-    const requested = typeof body.seed === 'string' && body.seed.trim() ? body.seed : null;
+    let fields: ReturnType<typeof raceRequestFields>;
+    try { fields = raceRequestFields(body); }
+    catch(error) {
+      if(!(error instanceof RaceInputError)) throw error;
+      res.status(400).json({error:`invalid_${error.code}`,message:error.message});
+      return;
+    }
+    const requested = fields.seed;
 
     let record: RaceRecord;
     let candidateCount: number;
     let elapsedMs: number;
 
+    try {
     if (requested) {
       // The user asked for a specific race. Curating it would be a bug — they
       // want THIS one, boring or not.
       const seed = normaliseSeed(requested);
-      const spec = generateSpec(seed, { archetype: body.archetype, palette: body.palette });
+      const spec = generateSpec(seed, fields);
       const started = Date.now();
       const summary = simulate(spec);
       elapsedMs = Date.now() - started;
@@ -146,8 +153,7 @@ export function createRouter({ store, telemetry, candidates }: RouteDeps): Route
       const result = curate({
         seeds,
         exploration,
-        archetype: body.archetype,
-        palette: body.palette,
+        ...fields,
         budgetMs: 4000,
       });
       candidateCount = result.considered.length;
@@ -177,6 +183,12 @@ export function createRouter({ store, telemetry, candidates }: RouteDeps): Route
           elapsedMs: result.elapsedMs,
         },
       });
+    }
+
+    } catch(error) {
+      if(!(error instanceof RaceGenerationError))throw error;
+      res.status(requested?422:503).json({error:'race_unavailable',message:'No se encontró una carrera legible con estas opciones. Prueba otra semilla.'});
+      return;
     }
 
     await store.put(record);

@@ -1,6 +1,22 @@
 # Canicarrera
 
-**Current milestone: `v0.2.0-beta.1` — Rolling Rivals beta.**
+**Current release: `v0.2.0-beta.1` — Rolling Rivals beta.**
+
+**Next milestone: beta .3 — feature work complete; device acceptance pending.**
+
+**Development status (2026-10-12):** Setup offers Space, Jungle, Desert, Glacier,
+Magma and Grand Prix, including selectable split/merge races. Jungle uses a
+wider half-log with pale heartwood and dark bark; Magma uses a rock half-channel
+over flowing lava with volcanic effects. Space keeps the transparent tube and
+adds cosmic scenery. Warp speed, its portals and its camera zoom have been removed
+from regular and split races at the user's request.
+New races run about twenty seconds longer; accepted cinematic inserts last a
+seeded two to three seconds longer while preserving the main chase view.
+Graph physics, camera, world, soundtrack, links, export and recovery are
+integrated. Human full-motion, audio and physical-device acceptance remain open. See
+[`docs/TODO_AUDIT_2026-09-25.md`](docs/TODO_AUDIT_2026-09-25.md) for the exact
+plan-versus-code status, and [`docs/CURRENT_WORK.md`](docs/CURRENT_WORK.md) for
+the latest verified checkpoint.
 
 *Canica* + *carrera* — a marble race **video generator**. Press one button, the
 server invents a race worth watching, your machine renders it and hands you an
@@ -31,6 +47,7 @@ npm start       # one Node process on 0.0.0.0:5000 serving dist/ + /api
 ```bash
 npm test        # determinism + generator + curation checks, no framework
 npm run check   # tsc --noEmit
+npm run measure:apex -- --contact  # CPU-only road contact/shadow measurements
 ```
 
 ## Contributing and continuation
@@ -96,39 +113,57 @@ lets the client replay what the server scored.
 
 ## The seed
 
-Anything is a valid seed. `hola-mundo`, `CANICARRERA`, `8F3A2C91` — input is
-normalised, never rejected. Race links use `?c=<seed>` and include the resolved
+Seed text such as `hola-mundo`, `CANICARRERA` or `8F3A2C91` is normalised.
+Branch layouts must also pass completion and phone-readability checks; if a
+specific seed has no safe layout, the app asks for another seed. Race links use
+`?c=<seed>` and include the resolved
 world, track type, and music when present, so a manually configured race opens
 with the same complete presentation rather than merely reusing its physics
-seed.
+seed. Optional custom billboard text and colors travel in the link as visual
+presentation data; they never enter the race spec or change the result.
+
+Links include the generator version. New unseeded races use g6; seeded links
+without a version retain g3 reconstruction, and explicit g4 links keep their
+original races. Branches use v2/g5. Historic orbital palette IDs remain valid
+for replay; new creation presents a single Space world.
 
 When Auto Next Race is enabled, New Race remains a one-click curated random
 race. When it is disabled, New Race opens a compact setup panel for world,
-track type, and soundtrack. The Grand Prix world plus Arcade, Electronic,
-Orchestral, and Latin soundtrack directions are visible there as honest
-coming-soon items outside the active selectors; they do not masquerade as
-implemented generators.
+track type, and soundtrack. Grand Prix is a selectable F1-inspired surface
+world, and all seven implemented soundtrack profiles can be selected directly.
 
-## Video attribution
+## Video attribution and billboards
 
-The exported pixels carry their own attribution: deterministic trackside signs
-and a scene-rendered outro card show the Canicarrera name, creator credit, and a
-destination URL. They are Three.js objects rather than HTML, so preview and MP4
-agree. Change all three strings in one place: `client/branding.ts`.
+The exported pixels carry a scene-rendered outro card with the Canicarrera name,
+creator credit, and public app URL (`canicarrera.replit.app`). No repository
+address appears in the app or its exported pixels. It is a Three.js object rather than HTML,
+so preview and MP4 agree. Change its copy in `client/branding.ts`.
+
+Trackside billboards are off by default. Manual race setup can enable them with
+up to 32 characters plus independent frame, board, and font colors. The choices
+are reproduced in preview, MP4 export, context restoration, and shared links.
+Defaults and validation live in `client/billboard.ts`.
 
 ## Deploy
 
-Replit Autoscale, **1 vCPU / 2 GiB, max 1–3 machines**. `.replit` is configured;
-see the comments in it for why the machine is deliberately small and why
-`npm install` is not in the build command.
+Replit Autoscale target: **1 vCPU / 1 GiB, max 1 machine**, or the smallest
+supported CPU/RAM pairing. A local one-core, two-user load check completed 24
+requests with about 140 MiB sampled peak server memory; median response 1.6 s,
+worst 9.4 s for simultaneous branch generation. This supports the target, but
+is not a Replit CPU or cold-start measurement. Rendering/export stays on users'
+GPUs. Machine limits must be set in Publishing; `.replit` comments do not apply
+them. See [`docs/DEPLOYMENT.md`](docs/DEPLOYMENT.md) for the Agent-free sync and
+single-redeploy procedure. Autoscale usage is billed separately; $1 is not a
+verified total hosting-cost ceiling.
 
 ## Sound
 
 Every race has a soundtrack, and it is **generated, not sampled**. The remembered
-genre selector offers drum and bass, children's music, and rock; each profile
-has its own tempo, harmony, rhythm, and synthesised voices. Sound effects come
-from the simulator's event stream, while the crowd enters in short tension-
-driven swells with real silent gaps instead of an always-on noise bed.
+genre selector offers drum and bass, children's music, rock, arcade,
+electronic, epic orchestral, and Latin rhythms. Each profile has its own tempo,
+harmony, rhythm, arrangement, and synthesised voices. Sound effects come from
+the simulator's event stream, while the crowd enters in short tension-driven
+swells with real silent gaps instead of an always-on noise bed.
 
 It is arranged *to* the race rather than played underneath it — every profile's
 bar grid is anchored so its main section starts exactly on lights-out, and a bar
@@ -142,10 +177,37 @@ loop can still be in YouTube's Content ID database.
 Sound is off by default in the preview (browsers require a gesture before making
 noise, and so does good manners) and on by default in the exported file.
 
-## What is not here yet
+## Desert railway
 
-Commentary, server-side rendering, accounts, YouTube upload, a WASM encoder for
-browsers without WebCodecs. See `HANDOFF.md` for the current state and
-`PLAN.md` §5 for the roadmap.
+The desert now uses a railway bed with steel rails, timber sleepers, gravel
+shoulders and safely placed trestles. Selecting Desert in manual setup defaults
+to the F1-inspired Circuit layout; an explicitly selected track type is retained.
+Existing desert specs keep their course, timing and winners. The railway is
+visual presentation, using the same flat-road marble contact as Grand Prix.
+
+Mine passages are excavated through grounded rocky ridges; glacier caves pass
+through ice mountains. Both have actual open entrances and reserve the terrain
+around them. A passage is omitted when its mountain cannot fit safely.
+
+The cinematic director can choose fixed high-speed pass-by shots in every world.
+The camera stays still as the racers cross its view; all shot selection follows
+the same geometry and portrait-framing checks as preview and MP4 export.
+
+## Deferred work
+
+Split/merge races are implemented and selectable through v2/g5, including
+route-aware rendering, camera, audio, curation, links and MP4 export. The internal
+fork fixtures remain separate from public generation. Human motion/audio review
+and real-phone acceptance remain open; they cannot be established by desktop
+automation.
+
+Commentary and a client-side WASM encoder for browsers without WebCodecs remain
+possible later engineering work. Server-side video rendering is cancelled: on
+GPU-less Autoscale infrastructure it is slow and creates a per-video bill while
+the client renderer produces the same pixels on the user's GPU. Accounts and
+direct YouTube upload are parked until further notice.
+
+See `HANDOFF.md` for the implementation history and `PLAN.md` §5 for the longer
+roadmap.
 
 The original single-file proof of concept is kept in `legacy/` for reference.

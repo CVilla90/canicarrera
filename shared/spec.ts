@@ -26,8 +26,14 @@ export const SIM_VERSION = 1;
  * its marble physics and its winner. Only the *world it is set in* changes.
  * That is a taste change, not a simulation change: `SIM_VERSION` stays 1 and
  * every `?r=<id>` link replays byte-identically.
+ *
+ * v3 — added the Grand Prix world. This only expands the cosmetic world roll;
+ * existing fully-expanded race specs still replay without any physics change.
+ * v4 — opt-in open Circuit grammar. Seeded unversioned requests still use v3;
+ * new unseeded requests select v4 and shared URLs carry the actual version.
  */
-export const GENERATOR_VERSION = 2;
+export const GENERATOR_VERSION = 6;
+export type GeneratorVersion = 3 | 4 | 6;
 
 // ---------------------------------------------------------------- track
 
@@ -153,9 +159,12 @@ export interface MarbleSpec {
 
 // ---------------------------------------------------------------- spec
 
-export type ArchetypeName = 'descenso' | 'helice' | 'guantelete' | 'acantilado' | 'serpiente';
+export const LEGACY_ARCHETYPE_NAMES = ['descenso', 'helice', 'guantelete', 'acantilado', 'serpiente'] as const;
+export type LegacyArchetypeName = typeof LEGACY_ARCHETYPE_NAMES[number];
+export type ArchetypeName = LegacyArchetypeName | 'circuito';
 
 export type PaletteName =
+  | 'space'
   // Orbit worlds — star fields, no ground, the original six.
   | 'neon'
   | 'citrico'
@@ -166,7 +175,8 @@ export type PaletteName =
   // Surface worlds — gradient sky, terrain, scenery, drifting motes.
   | 'jungla'
   | 'desierto'
-  | 'glaciar';
+  | 'glaciar'
+  | 'grandprix';
 
 export interface RaceSpec {
   version: number;
@@ -203,8 +213,8 @@ export interface RaceMetrics {
 
 export interface RaceRecord {
   id: string;
-  spec: RaceSpec;
-  metrics: RaceMetrics;
+  spec: import('./publicRace.ts').PublicRaceSpec;
+  metrics: RaceMetrics | import('./graphObservation.ts').GraphRaceMetrics;
   /** Curation score, 0-1. Useful later for the data flywheel (PLAN §2b). */
   score: number;
   /** True when this race skipped curation — the exploration arm (PLAN §2b). */

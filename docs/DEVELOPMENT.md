@@ -85,6 +85,67 @@ specification, restarts at time zero, and leaves race outcomes unchanged.
 
 ## Deterministic visual work
 
+Desert uses the flat-road contact contract with railway dressing. Steel stays
+outside the full marble envelope; sleepers/ballast stay below the running bed.
+Trestles use complete pier/beam clearance and reserve authored mine passages.
+Manual Desert selection suggests Circuit while preserving explicit track choices.
+
+Waterfall inserts must frame actual lip/pool and race subjects, validate the
+complete shot against all supported aspects, and return to chase before unsafe
+geometry. Low vegetation may fill banks using its smaller exclusion; canopy and
+palms still reserve the entire camera corridor.
+
+Export camera cuts request keyframes before and at the first new-shot frame.
+`--encoded-references --cut-references` captures actual encoder inputs without
+the GP-specific UI gate. Video verification compares explicit BT.709 limited-
+range YUV420P SSIM (>0.95), retains RGB diagnostics, and checks real cut keyframes.
+Near-black RGB-channel quantization must not be mistaken for a mismatched shot;
+compare in a declared domain and keep the original scores visible.
+
+Public simulation consumers use `createSimulation` as the variant boundary.
+V1's original `createRaceSim` remains frozen and rejects graph/unsupported specs
+before any stepping. Public branch/g6 replay snapshots are stored alongside the
+eleven legacy fixtures; never overwrite these when tuning a generator.
+
+All v2 consumers must use physical `edgeId/localS/routeId`, not cast a graph
+to v1 Track or call single-curve consumers with normalized ranking progress.
+Gap observations are discriminated: actual metres on a common edge, separate
+routes before merge, or actual finish-time differences. Audio and broadcast
+accept the structural fields they need. A split overview locks approach-selected
+contenders through their merge; it does not follow provisional leader changes
+or wait for the whole tail. Portrait composition must reserve the encoded HUD
+and validate both geometric visibility and useful racer pixel size. An internal
+fixture MP4 is not acceptance of the public UI/world/lifecycle path.
+
+### Grand Prix road contact
+
+The analytic GP frame is a display baseline, not the exact normal of each rendered
+asphalt triangle. Use `TrackPresentation.roadContactPosition()` for GP sphere
+placement. Its local Float32 triangle correction moves only along
+track-local up, preserving lateral/longitudinal spacing and shared simulation.
+Validate contact between mesh samples using an independent closest-triangle test;
+checking only the ideal frame or ribbon vertices misses penetration on legacy
+bends. Cached CPU surface data must follow weak Track ownership. Include road
+sampling and pose-correction CPU cost in the milestone's preview/export
+performance gate. Contact shadows project a shared soft texture onto copies of
+the actual local asphalt triangles, with material depth bias. A tangent plane
+is insufficient: its centre can clear the road while its footprint intersects
+a sharp legacy bend. Reuse fixed-size position/UV buffers every frame and test
+the complete shadow triangles against the source mesh, not just their centres.
+
+### Resource ownership and export cleanup
+
+Dispose each `InstancedMesh` as well as its geometry/material: instance matrix
+and color buffers have a separate lifetime. Three.js geometry/texture counters
+alone cannot detect those leaks. The browser lifecycle gate also tracks native
+WebGL allocations, encoder closure, message ports, RAF callbacks and DOM listeners.
+
+Close video/audio codecs after successful muxing, failures and partial setup.
+Dispose each export/audio `MessageChannel` yield helper in `finally`. Protect scene
+setup inside the export cleanup boundary, and abort exports on context loss.
+Stop live playback before replacing a race and probing its changed workload;
+the asynchronous probe must exclusively own the scene until playback restarts.
+
 ### Surface terrain and track visibility
 
 - Desert, glacier, and jungle terrain must clear the complete track/chase-camera
@@ -152,6 +213,18 @@ non-local-track and scenery reservation, not a promise that every set piece has
 a continuous outer mesh. Fixed renderer geometry still needs a pure asserted
 inner bound; changing an arch's torus thickness without its margin test is a
 contract violation even when the track itself remains clear.
+
+Mine and ice-cave shells must have environmental justification. `TunnelMountainLayout.ts`
+lofts a grounded ridge with two actual open portal faces, sloping foot shoulders
+and a reserved X/Z footprint. Build the terrain before selecting the tunnel;
+pass its actual triangle-interpolated `meshHeightAt` into candidate selection
+and foundation layout, not the analytical height alone. Protect the track and
+chase camera through the continuing portal bore, then reject non-local course
+envelopes against the larger mountain. Render neither tunnel nor mountain if
+they cannot fit together. Keep open jungle ruins as architecture rather than
+burying every set piece. Test the actual mountain triangles for open portals,
+opaque roof and unobstructed camera travel, plus grounded foundations and
+rejection of a second course section. Preserve race specs and physics.
 
 The selector must return `null` rather than force a mine onto an unsafe future
 track grammar. Never make an ordinary prop intersect and call the overlap a
@@ -228,12 +301,39 @@ the same as a failed build.
 For repeatable B1 browser measurements, build and start the production server,
 then run `npm run benchmark:browser -- --quality=1080p30`. The dependency-free
 harness also accepts `1080p60`, `--cpu-throttle=4`, `--hardware-concurrency=4`,
-`--mode=low-power`, `--mode=swiftshader --probe-only`, and
-`--genre=dnb|kids|rock`. Never label a
+`--mode=low-power`, `--mode=swiftshader --probe-only`, and any implemented
+genre via `--genre=<id>`. Never label a
 throttled or low-power run as a different physical laptop; record the actual
 GPU string returned by the harness.
 
+For Grand Prix export evidence, add `--apex-ui-checks --seed=APEXGP04
+--world=grandprix --track=circuito --generator=4 --genre=rock` to the browser
+benchmark. It saves six encoder-input PNGs individually and writes recovery
+metadata immediately after download. Run `npm run verify:apex-video -- <run-dir>`
+to decode the complete H.264/AAC streams, check frame counts/durations/timestamps,
+and compare decoded samples against those inputs (SSIM > 0.95). Recovered older
+runs lacking quality metadata require an explicit trailing `1080p30` or `1080p60`.
+The verifier preserves the distinction between recovery and completed benchmark
+evidence. Inspect decoded images separately; numerical similarity does not prove
+good composition, full-motion quality, or subjective audio quality.
+
 ### Manual UI matrix
+
+For isolated road-contact CPU measurements, run
+`npm run measure:apex -- --contact`. It uses full-course simulated poses for
+three Circuit seeds and all five legacy grammars at 30/60 fps, with the same
+frame-count rounding as export. Contact correction and shadow buffer writes
+are timed separately after warm-up. Percentiles describe 30-frame batch means,
+not individual-frame tails. Record the reported CPU and Node version; this
+excludes simulation, cold surface creation, GPU uploads/rendering and browser
+scheduling and must never be presented as browser FPS or phone evidence.
+
+The same-session browser gate is available through `benchmark:browser` with
+`--apex-lifecycle --apex-ui-checks --seed=APEXGP04 --world=grandprix
+--track=circuito --generator=4 --genre=rock --quality=1080p30`. Build/start the
+production server first and specify `--url` if it is not on port 5000. Preserve
+`lifecycle.json` alongside both exported files; recovered historical reports
+must be distinguished from fresh validation of the current working tree.
 
 - 320–390px portrait phone viewport.
 - Phone landscape.
@@ -246,15 +346,76 @@ GPU string returned by the harness.
 - Run several consecutive races and watch for growing GPU memory or lost WebGL
   contexts.
 - Confirm preview audio and exported audio remain aligned after a transition.
-- Audition DnB, Kids, and Rock on phone speakers and headphones; switch genre
-  during a race, reload to confirm persistence, and inspect/decode one exported
-  AAC track for each newly changed profile.
+- Audition DnB, Kids, Rock, Arcade, Electronic, Epic Orchestral, and Latin on
+  phone speakers and headphones; switch genre during a race, reload to confirm
+  persistence, and inspect/decode one exported AAC track for each newly changed
+  profile.
 - Confirm trackside attribution is legible without obstructing the pack and the
   outro card remains title-safe in portrait and landscape.
 - Extract at least one sign frame and one outro frame from an actual MP4; HTML
   inspection alone cannot prove video attribution exists.
 
 ## Checkpoint protocol
+
+### Public branch and world contracts
+
+`trackGraph.ts` uses absolute cubic Bezier coordinates; every split/merge edge
+shares declared positions and tangents. Its endpoint arc-table frames are exact
+for v2 only; the v1 Catmull table and outcomes remain frozen. Canonical progress
+is a ranking coordinate, never metres for contacts or velocity. Cross-edge gaps
+return undefined until the product supplies a meaningful split/timing label.
+
+`GraphRaceSim` remains deliberately separate from the legacy `RaceSpec`.
+It draws wander once per tick and route choice once at entry, carries remaining
+time across nodes, and orders fractional merge/finish crossings by time then ID.
+Contact resolution uses actual positions, clamps inside already committed edges,
+and bounds corrections near tangential grazes. Keep capacity for route/finish
+events when contact traces reach their cap. `PublicRaceSpec` explicitly
+discriminates v1/g3,g4,g6 and v2/g5. All public factories, links, HTTP requests,
+offline fallback, observation, audio, presentation and export dispatch at this
+boundary; never cast a graph to the legacy Track or simulate it with v1.
+
+Public g5 extends only the final common straight to target twenty extra seconds.
+Its bounded, deterministic layout fitting may move the split earlier to keep
+contenders readable; it restores the removed duration on the common exit.
+Curation uses the same Float32 surface, composition and 7-pixel readability gate
+as presentation, including 320x844. Curated branches must use both routes, even
+in exploration. A requested seed with no accepted layout returns 422; an empty
+curation budget returns 503 and allows the existing local fallback. The UI
+preserves the previous race after creation failure and offers a fresh race from
+a failed link. A failed seed must never silently load an unreadable replacement.
+
+Decoration uses structural scenery courses containing every physical edge.
+These distances are cosmetic anchors, not normalized ranking metres. Terrain
+and reservations include both branches. Common-exit river carving recomputes
+actual terrain-triangle foundations before placing foliage or shore stones.
+Thin railway rails and log/rock rims taper below overlapping junction floors.
+
+The legacy palette order is frozen. Public setup/new world rolls use six worlds
+with one Space choice; old orbital aliases remain reconstructible. Generator 6
+adds about twenty seconds through uniform course scaling and bounded v1
+simulation calibration. Generator 3/4 tracks and v1 physics remain frozen.
+Cosmic/volcanic/wood dressing and shader wind use named cosmetic streams
+and absolute simulation time. Space has no warp streaks, warp portals or
+speed-dependent camera FOV. Regular and graph races keep their normal chase FOV;
+cinematic framing remains independent. Preview and MP4 use the same presentation.
+The outro links to the public app, never to its source repository.
+
+Camera inserts receive stable 2–3-second extensions only when the entire
+extended shot passes swept geometry/framing checks. Unsafe inserts are omitted;
+the main chase retains at least 75% of v1 race time. Visibility QA must use the
+actual thick log and endpoint gates. Jungle section hoops are omitted and the
+spectator cast reserves the river crossing, keeping the aperture/reveal clear.
+
+The production lifecycle gate expects exactly the attribution outro and broadcast
+overlay on the camera. Check their names as well as counts; a count alone cannot
+distinguish a missing overlay from a duplicated one.
+
+Use `npm run capture:matrix -- --url=<production-url> --output-dir=<evidence-dir>`
+for the six-race desktop/portrait plan and shutter matrix. It records sampled
+images and deterministic checks; it does not constitute human full-motion review.
+
+### Leaving a checkpoint
 
 Update `docs/CURRENT_WORK.md` at each stopping point with:
 

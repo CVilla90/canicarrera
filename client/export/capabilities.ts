@@ -69,7 +69,8 @@ export interface Capability {
 // v4: the probe now measures at a device-appropriate resolution and normalises
 //     to 1080p. The numbers mean the same thing but are no longer produced the
 //     same way, so old entries are discarded rather than reinterpreted.
-const CACHE_KEY = 'canicarrera.capability.v4';
+// v5: patterned marbles/GP venue. Cache the measured scene class, not every world.
+const CACHE_KEY = 'canicarrera.capability.v5';
 
 /**
  * Seconds this machine needs to export `frames` frames at `quality` + `preset`.
@@ -136,13 +137,14 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
   const previousRatio = scene.renderer.getPixelRatio();
   const previousPreset = scene.renderPreset;
 
-  scene.setRenderPreset(baselinePreset());
-  scene.beginExportRender(1);
-  scene.setPixelRatio(1);
-  scene.setSize(reference.width, reference.height, false);
-  scene.restart();
-
+  let encoder: WebCodecsEncoder | null = null;
   try {
+    scene.setRenderPreset(baselinePreset());
+    scene.beginExportRender(1);
+    scene.setPixelRatio(1);
+    scene.setSize(reference.width, reference.height, false);
+    scene.restart();
+
     // Warm-up: the first frames pay for shader compilation and buffer upload,
     // and counting those would make every machine look slower than it is.
     for (let i = 0; i < 6; i++) scene.renderFrameAt(i / 30, 1 / 30);
@@ -158,7 +160,8 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
     // ETA half the truth on the export button.
     const rasterFps = rasterMeasured * referenceScale;
 
-    const encoder = await WebCodecsEncoder.create(reference);
+    const activeEncoder = await WebCodecsEncoder.create(reference);
+    encoder = activeEncoder;
     let frameIndex = 0;
     const pump = async (keyFrame: boolean): Promise<void> => {
       scene.renderFrameAt((18 + frameIndex) / 30, 1 / 30);
@@ -167,14 +170,14 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
         duration: Math.round(1_000_000 / 30),
       });
       try {
-        encoder.encode(frame, keyFrame);
+        activeEncoder.encode(frame, keyFrame);
       } finally {
         frame.close();
       }
       frameIndex++;
       // Backpressure IS part of real throughput, so it stays inside the timed
       // window — it is the encoder's drain rate we are trying to learn.
-      while (encoder.queueSize > 8) await nextTick();
+      while (activeEncoder.queueSize > 8) await nextTick();
     };
 
     // Untimed warm-up through the full pipeline: the first frame is a keyframe
@@ -208,6 +211,7 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
   } catch {
     return null;
   } finally {
+    encoder?.abort();
     scene.endExportRender();
     scene.setRenderPreset(previousPreset);
     scene.setPixelRatio(previousRatio);
@@ -302,9 +306,9 @@ export async function probeCapability(
     }
   }
 
-  const cached = options.force ? null : readCache();
+  const cached = options.force ? null : readCache(scene.workloadKey);
   const benchmark = cached ?? (await benchmarkScene(scene));
-  if (benchmark && benchmark !== cached) writeCache(benchmark);
+  if (benchmark && benchmark !== cached) writeCache(benchmark,scene.workloadKey);
 
   const tier = tierFor(webCodecs, hardware, benchmark?.pipelineFps ?? 0);
 
@@ -320,11 +324,13 @@ export async function probeCapability(
   return { tier, webCodecs, codec, hardwareAccelerated: hardware, supported, postFX, benchmark, note };
 }
 
-function readCache(): Benchmark | null {
+function readCache(workload:string): Benchmark | null {
   try {
     const raw = localStorage.getItem(CACHE_KEY);
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as Benchmark;
+    const cached = JSON.parse(raw) as {workload:string;benchmark:Benchmark};
+    if(cached.workload!==workload)return null;
+    const parsed=cached.benchmark;
     // A month-old measurement is probably still true; a year-old one is not
     // worth trusting after a driver or hardware change.
     if (Date.now() - parsed.measuredAt > 30 * 24 * 3600 * 1000) return null;
@@ -334,9 +340,9 @@ function readCache(): Benchmark | null {
   }
 }
 
-function writeCache(benchmark: Benchmark): void {
+function writeCache(benchmark: Benchmark,workload:string): void {
   try {
-    localStorage.setItem(CACHE_KEY, JSON.stringify(benchmark));
+    localStorage.setItem(CACHE_KEY, JSON.stringify({workload,benchmark}));
   } catch {
     // Private browsing, storage full — the measurement just won't persist.
   }

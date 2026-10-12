@@ -1,5 +1,46 @@
 # Canicarrera — handoff
 
+> **Latest continuation: 2026-10-12.** Space warp streaks/portals/FOV modulation
+> removed from regular and public branch races; outro now uses the public app
+> address, with no source-repository URL in the frontend. Active beta.3 feature
+> work is complete and being delivered to GitHub main under explicit user
+> authorization. 344 tests, typecheck/build, desktop/320px scene and production
+> UI checks pass; the updated Space branch MP4 fully decodes and matches twelve
+> encoder inputs. Local one-core/two-user API check supports starting at 1 GiB
+> RAM and max one Autoscale machine. Replit sync/settings require manual controls
+> to avoid its paid Agent; no redeploy was invoked. Human audio/motion/phone
+> acceptance remains open. Read CURRENT_WORK and docs/DEPLOYMENT.md first.
+
+> **Latest continuation: 2026-10-10.** The active development batch is implemented:
+> six public worlds, wider wood log, volcanic rock channel, enriched Space with
+> finish-safe visual warp, longer races/inserts, shoreline/mountain-fit polish,
+> and selectable v2/g5 branches across scene, curation, HTTP, offline links,
+> score/audio, HUD and export. 345 tests, typecheck/build, twenty frozen HTTP
+> fixtures, desktop/320px UI and actual decoded Space/branch MP4s pass. Final
+> lifecycle: 104 loads, 416 presets, two exports, WebGL/failure recovery and
+> natural foreground playback pass. The public seed matrix accepts 187/200
+> complete/readable cases; impossible requested seeds return 422. Preserve the
+> dirty worktree and fixtures. No commit, deployment or release bump. Human
+> moving-scene/audio/device acceptance remains open. CURRENT_WORK has the exact
+> evidence and local production URL; older checkpoints below are historical.
+
+> **Latest continuation: 2026-10-09.** Desert railway, a real waterfall reveal,
+> static pass-by cameras across all ten worlds, grounded tunnel mountains,
+> camera-cut keyframes, glacier tip clearance and v1 dispatch are implemented.
+> Desktop/portrait camera matrices and expanded export/recovery checks pass;
+> actual railway, jungle and GP MP4s were decoded. The placed fork and isolated
+> v2 simulator remain internal, with integration still pending. Human visual,
+> subjective audio, physical-device and release acceptance remain open. Read
+> `docs/CURRENT_WORK.md` and `docs/TODO_AUDIT_2026-09-25.md` before resuming.
+
+> **Continuation:** Internal fork road/contact, canonical route poses, split/merge
+> camera with portrait HUD reservation, all-edge terrain and observation/audio
+> adapters now exist. The actual fixture MP4 fully decodes and matches 16 input
+> references. 310/310 tests and the final ten-world camera matrix pass. The
+> 200-case analysis finds 132 readable raw seeds; public branch integration and
+> rejection/refinement of the other 68 remain open. Mountain coverage is measured
+> separately: desert 28/120, glacier 81/120. Read the newest CURRENT_WORK entry.
+
 **Read this first.** `PLAN.md` is the strategy and still accurate; this file is
 where the code actually is.
 

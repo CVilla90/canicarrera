@@ -85,7 +85,6 @@ export class WebCodecsEncoder implements FrameEncoder {
    */
   private readonly audio: AudioEncoder | null = null;
   private error: Error | null = null;
-  private finished = false;
 
   private constructor(quality: Quality, codec: string, audio: AudioTrackConfig | null) {
     this.muxer = new Muxer({
@@ -121,25 +120,30 @@ export class WebCodecsEncoder implements FrameEncoder {
       },
     });
 
-    this.encoder.configure({
-      codec,
-      width: quality.width,
-      height: quality.height,
-      bitrate: quality.bitrate,
-      framerate: quality.fps,
-      // Constant bitrate is more predictable for uploads; quality mode swings
-      // wildly on a scene that alternates dark sky and bright confetti.
-      latencyMode: 'quality',
-    });
-
-    if (audio) {
-      this.audio = new AudioEncoder({
-        output: (chunk, meta) => this.muxer.addAudioChunk(chunk, meta),
-        error: (err) => {
-          this.error = err instanceof Error ? err : new Error(String(err));
-        },
+    try {
+      this.encoder.configure({
+        codec,
+        width: quality.width,
+        height: quality.height,
+        bitrate: quality.bitrate,
+        framerate: quality.fps,
+        // Constant bitrate is more predictable for uploads; quality mode swings
+        // wildly on a scene that alternates dark sky and bright confetti.
+        latencyMode: 'quality',
       });
-      this.audio.configure(audio);
+
+      if (audio) {
+        this.audio = new AudioEncoder({
+          output: (chunk, meta) => this.muxer.addAudioChunk(chunk, meta),
+          error: (err) => {
+            this.error = err instanceof Error ? err : new Error(String(err));
+          },
+        });
+        this.audio.configure(audio);
+      }
+    } catch (error) {
+      this.abort();
+      throw error;
     }
   }
 
@@ -153,6 +157,7 @@ export class WebCodecsEncoder implements FrameEncoder {
   }
 
   get queueSize(): number {
+    if (this.error) throw this.error;
     return this.encoder.encodeQueueSize;
   }
 
@@ -169,17 +174,19 @@ export class WebCodecsEncoder implements FrameEncoder {
   async finish(): Promise<Blob> {
     // Both tracks have to be fully drained before the muxer is finalized, or the
     // file ends up describing chunks it never received.
-    await this.encoder.flush();
-    if (this.audio) await this.audio.flush();
-    if (this.error) throw this.error;
-    this.muxer.finalize();
-    this.finished = true;
-    const { buffer } = this.muxer.target;
-    return new Blob([buffer], { type: 'video/mp4' });
+    try {
+      await this.encoder.flush();
+      if (this.audio) await this.audio.flush();
+      if (this.error) throw this.error;
+      this.muxer.finalize();
+      const { buffer } = this.muxer.target;
+      return new Blob([buffer], { type: 'video/mp4' });
+    } finally {
+      this.abort();
+    }
   }
 
   abort(): void {
-    if (this.finished) return;
     try {
       this.encoder.close();
     } catch {

@@ -6,17 +6,14 @@
  * `mode: "client"`. It costs an afternoon now; retrofitting a polling protocol
  * onto a shipped client costs a rewrite (PLAN §2).
  */
-import type {
-  ArchetypeName,
-  PaletteName,
-  RaceMetrics,
-  RaceSpec,
-} from './spec.ts';
+import type { PaletteName, RaceRecord } from './spec.ts';
+import type { PublicArchetypeName, PublicGeneratorVersion } from './publicRace.ts';
 
 export interface CreateRaceRequest {
+  generator?: PublicGeneratorVersion;
   /** Replay a specific seed. When omitted the server curates a new one. */
   seed?: string;
-  archetype?: ArchetypeName;
+  archetype?: PublicArchetypeName;
   palette?: PaletteName;
   /** Per-tab id for telemetry. Not a user id. */
   session?: string;
@@ -24,8 +21,8 @@ export interface CreateRaceRequest {
 
 export interface RaceResponse {
   id: string;
-  spec: RaceSpec;
-  metrics: RaceMetrics;
+  spec: RaceRecord['spec'];
+  metrics: RaceRecord['metrics'];
   /** Curation score, 0-1. */
   score: number;
   /** True when this race skipped curation (exploration arm). */

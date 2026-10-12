@@ -13,10 +13,11 @@ import type {
   RaceResponse,
   RenderJobResponse,
 } from '@shared/api.ts';
-import { curate } from '@shared/curate.ts';
-import { generateSpec } from '@shared/generator.ts';
+import { curateRaces as curate, generateRaceSpec as generateSpec, simulateRace as simulate, RaceGenerationError } from '@shared/publicRace.ts';
 import { normaliseSeed, randomSeed } from '@shared/rng.ts';
-import { simulate } from '@shared/sim.ts';
+import { raceRequestFields } from '@shared/raceLink.ts';
+
+class HttpError extends Error { constructor(readonly status:number) {super(`HTTP ${status}`);} }
 
 const TIMEOUT_MS = 20_000;
 
@@ -41,7 +42,10 @@ async function postJson<T>(path: string, body: unknown): Promise<T> {
       body: JSON.stringify(body),
       signal: controller.signal,
     });
-    if (!response.ok) throw new Error(`${response.status}`);
+    if (!response.ok) {
+      if(response.status===422&&(await response.clone().json()).error==='race_unavailable')throw new RaceGenerationError();
+      throw new HttpError(response.status);
+    }
     return (await response.json()) as T;
   } finally {
     clearTimeout(timer);
@@ -58,7 +62,7 @@ function curateLocally(request: CreateRaceRequest): RaceResult {
   const requestedSeed = typeof request.seed === 'string' && request.seed.trim()
     ? normaliseSeed(request.seed)
     : null;
-  const generateOptions = { archetype: request.archetype, palette: request.palette };
+  const generateOptions = raceRequestFields(request);
 
   if (requestedSeed) {
     const spec = generateSpec(requestedSeed, generateOptions);
@@ -87,14 +91,18 @@ function curateLocally(request: CreateRaceRequest): RaceResult {
 }
 
 export async function createRace(request: CreateRaceRequest = {}): Promise<RaceResult> {
+  const fields = raceRequestFields(request);
   try {
     const response = await postJson<RaceResponse>('/api/race', {
       ...request,
+      ...fields,
       session: sessionId(),
     });
     return { ...response, offline: false };
-  } catch {
-    return curateLocally(request);
+  } catch(error) {
+    if(error instanceof RaceGenerationError)throw error;
+    if(error instanceof HttpError && error.status>=400 && error.status<500) throw error;
+    return curateLocally({...request,...fields});
   }
 }
 

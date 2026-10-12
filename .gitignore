@@ -7,3 +7,4 @@ data/
 .DS_Store
 .vite/
 *.mp4
+artifacts/

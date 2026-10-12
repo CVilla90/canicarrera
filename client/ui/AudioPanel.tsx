@@ -108,6 +108,14 @@ function genreLabel(genre: MusicGenre, t: Translate): string {
       return t('audio.genre.kids');
     case 'rock':
       return t('audio.genre.rock');
+    case 'arcade':
+      return t('audio.genre.arcade');
+    case 'electronic':
+      return t('audio.genre.electronic');
+    case 'orchestral':
+      return t('audio.genre.orchestral');
+    case 'latin':
+      return t('audio.genre.latin');
   }
 }
 

@@ -23,7 +23,7 @@ export function ResultsCard({
   busy,
 }: {
   standings: StandingRow[];
-  metrics: RaceMetrics;
+  metrics: Pick<RaceMetrics,'duration'|'finishMargin'|'leadChanges'>;
   t: Translate;
   onExport: () => void;
   onNewRace: () => void;

@@ -8,13 +8,26 @@
  * The first two tests are the ones that matter. If they fail, every shared link
  * in the wild is broken and the export feature is a lie.
  */
-import { generateSpec, ARCHETYPE_NAMES } from '../shared/generator.ts';
+import { generateSpec } from '../shared/generator.ts';
+import { testApex } from './test-apex.ts';
+import { testRailway } from './test-railway.ts';
+import { testWaterfallCamera } from './test-waterfall-camera.ts';
+import { testTrackGraph } from './test-track-graph.ts';
+import { testGraphSim } from './test-graph-sim.ts';
+import { testTunnelMountain } from './test-tunnel-mountain.ts';
+import { testExportLifecycle } from './test-export-lifecycle.ts';
+import { LEGACY_ARCHETYPE_NAMES as ARCHETYPE_NAMES } from '../shared/spec.ts';
 import { PALETTES, PALETTE_NAMES } from '../shared/palette.ts';
 import { RaceSim, simulate, COUNTDOWN, OUTRO } from '../shared/sim.ts';
 import { curate, scoreRace } from '../shared/curate.ts';
 import { randomSeed, normaliseSeed, stream, COSMETIC } from '../shared/rng.ts';
 import { buildTrack, selfIntersects } from '../shared/track.ts';
-import { PHYSICS } from '../shared/spec.ts';
+import { PHYSICS, type RaceSpec } from '../shared/spec.ts';
+import { readFileSync } from 'node:fs';
+import { Vec3 } from '../shared/vec3.ts';
+import {
+  marblePresentationPosition, roadPoint, roadRibbonData, ROAD_HALF_WIDTH, ROAD_CONTACT_GAP,
+} from '../client/scene/TrackPresentation.ts';
 // Client-side, but deliberately DOM-free so it can be checked here rather than
 // only in a browser nobody is watching.
 import {
@@ -89,6 +102,13 @@ import {
   relocateCharacterArc,
 } from '../client/scene/Characters.ts';
 import { VIDEO_ATTRIBUTION } from '../client/branding.ts';
+import {
+  BILLBOARD_TEXT_MAX_LENGTH,
+  DEFAULT_BILLBOARD,
+  billboardFromSearchParams,
+  normaliseBillboard,
+  writeBillboardSearchParams,
+} from '../client/billboard.ts';
 import {
   ATTRIBUTION_BILLBOARD_COUNT,
   ATTRIBUTION_CAMERA_MARGIN,
@@ -223,9 +243,9 @@ section('Track generator');
   // floating in a void.
   const surface = PALETTE_NAMES.map((n) => PALETTES[n]).filter((p) => p.kind === 'surface');
   check(
-    'every surface world has ground, scenery and weather',
+    'biome surface worlds have ground, scenery and weather',
     surface.length > 0 &&
-      surface.every(
+      surface.filter(p=>p.name!=='grandprix').every(
         (p) =>
           p.ground !== null &&
           p.starCount === 0 &&
@@ -242,6 +262,58 @@ section('Track generator');
       .filter((p) => p.kind === 'orbit')
       .every((p) => p.starCount > 0 && p.ground === null),
   );
+  check(
+    'Grand Prix selects the road presentation with kerbs and grandstands',
+    PALETTES.grandprix.kind === 'surface' &&
+      PALETTES.grandprix.trackStyle === 'road' &&
+      PALETTES.grandprix.kerbs &&
+      PALETTES.grandprix.groundRelief === 0 &&
+      PALETTES.grandprix.props === 'grandstands',
+  );
+}
+
+section('Grand Prix road presentation');
+{
+  const baseline = JSON.parse(readFileSync(
+    new URL('./fixtures/apex-gp-v3-baseline.json', import.meta.url), 'utf8',
+  )) as { spec: RaceSpec; finishOrder: unknown; endTime: number; videoDuration: number };
+  const spec = generateSpec('ANALYSISF1', { palette: 'grandprix', archetype: 'serpiente' });
+  check('GP generation preserves the pre-road expanded spec', JSON.stringify(spec) === JSON.stringify(baseline.spec));
+  const summary = simulate(baseline.spec);
+  check('GP road preserves frozen finish order and timing',
+    JSON.stringify(summary.finishOrder) === JSON.stringify(baseline.finishOrder) &&
+    summary.endTime === baseline.endTime && summary.videoDuration === baseline.videoDuration);
+  let contact = true;
+  let flat = true;
+  let legacy = true;
+  for (const archetype of ARCHETYPE_NAMES) {
+    const track = buildTrack(generateSpec('ANALYSISF1', { palette: 'grandprix', archetype }).track);
+    const ribbon = roadRibbonData(track, -ROAD_HALF_WIDTH, ROAD_HALF_WIDTH);
+    for (let i = 0; i <= ribbon.steps; i++) {
+      const frame = track.table.frameAt(i * track.total / ribbon.steps);
+      const centre = roadPoint(frame, track.tubeRadius, 0);
+      for (const edge of [0, 1]) {
+        const v = new Vec3(...Array.from(ribbon.positions.slice(i * 6 + edge * 3, i * 6 + edge * 3 + 3)) as [number, number, number]);
+        const delta = v.sub(centre);
+        flat &&= Math.abs(delta.dot(frame.d)) < 0.0001 &&
+          Math.abs(delta.length() - ROAD_HALF_WIDTH) < 0.0001;
+      }
+      for (const theta of [-0.95, 0, 0.95]) {
+        const position = marblePresentationPosition('road', frame, track.tubeRadius, theta);
+        const delta = position.clone().sub(centre);
+        contact &&= Math.abs(-delta.dot(frame.d) - PHYSICS.marbleRadius - ROAD_CONTACT_GAP) < 1e-8 &&
+          Math.abs(delta.dot(frame.side)) + PHYSICS.marbleRadius < ROAD_HALF_WIDTH;
+        const offset = track.tubeRadius - PHYSICS.marbleRadius - 0.05;
+        const expected = frame.p.clone().addScaled(frame.d, Math.cos(theta) * offset)
+          .addScaled(frame.side, Math.sin(theta) * offset);
+        legacy &&= marblePresentationPosition('channel', frame, track.tubeRadius, theta).distanceTo(expected) < 1e-8 &&
+          marblePresentationPosition('tube', frame, track.tubeRadius, theta).distanceTo(expected) < 1e-8;
+      }
+    }
+  }
+  check('GP rendered road vertices are flat across their width in all grammars', flat);
+  check('GP marble contact height and lane bounds hold in all grammars', contact);
+  check('Channel and tube presentation retain their original positions', legacy);
 }
 
 // ---------------------------------------------------------------- scenery layout
@@ -977,8 +1049,42 @@ section('Video attribution');
   check(
     'attribution copy is centralized and renderable',
     Object.values(VIDEO_ATTRIBUTION).every((value) => value.trim().length > 0) &&
-      VIDEO_ATTRIBUTION.billboardTitle === 'Rolling Rivals' &&
-      VIDEO_ATTRIBUTION.credit === 'Rolling Rivals',
+      DEFAULT_BILLBOARD.text === 'Rolling Rivals' &&
+      VIDEO_ATTRIBUTION.credit === 'Rolling Rivals' &&
+      VIDEO_ATTRIBUTION.url === 'canicarrera.replit.app',
+  );
+  const oversizedBillboard = normaliseBillboard({
+    text: `  ${'A'.repeat(BILLBOARD_TEXT_MAX_LENGTH + 12)}  `,
+    frameColor: '#ABCDEF',
+    boardColor: 'not-a-color',
+    fontColor: '#123456',
+  });
+  check(
+    'billboard input is bounded and invalid colors fall back safely',
+    oversizedBillboard !== null &&
+      Array.from(oversizedBillboard.text).length === BILLBOARD_TEXT_MAX_LENGTH &&
+      oversizedBillboard.frameColor === '#abcdef' &&
+      oversizedBillboard.boardColor === DEFAULT_BILLBOARD.boardColor &&
+      oversizedBillboard.fontColor === '#123456' &&
+      normaliseBillboard({ text: '   ' }) === null &&
+      billboardFromSearchParams(new URLSearchParams()) === null,
+  );
+  const billboardParams = new URLSearchParams('keep=yes');
+  writeBillboardSearchParams(billboardParams, {
+    text: 'Villa Racing',
+    frameColor: '#112233',
+    boardColor: '#445566',
+    fontColor: '#ddeeff',
+  });
+  const sharedBillboard = billboardFromSearchParams(billboardParams);
+  writeBillboardSearchParams(billboardParams, null);
+  check(
+    'billboard presentation round-trips through share-link parameters',
+    sharedBillboard?.text === 'Villa Racing' &&
+      sharedBillboard.frameColor === '#112233' &&
+      sharedBillboard.boardColor === '#445566' &&
+      sharedBillboard.fontColor === '#ddeeff' &&
+      billboardParams.toString() === 'keep=yes',
   );
   check(
     'outro card timing is deterministic and reaches full opacity inside the exported outro',
@@ -1439,6 +1545,22 @@ section('Soundtrack');
       byGenre.rock.music.some((note) => note.voice === 'bassGuitar'),
   );
   check('DnB retains its signature reese voice', byGenre.dnb.music.some((note) => note.voice === 'reese'));
+  check('arcade uses its chip voice', byGenre.arcade.music.some((note) => note.voice === 'chip'));
+  check(
+    'electronic uses pads and synth lead',
+    byGenre.electronic.music.some((note) => note.voice === 'strings') &&
+      byGenre.electronic.music.some((note) => note.voice === 'synthLead'),
+  );
+  check(
+    'orchestral uses strings and brass',
+    byGenre.orchestral.music.some((note) => note.voice === 'strings') &&
+      byGenre.orchestral.music.some((note) => note.voice === 'brass'),
+  );
+  check(
+    'Latin rhythms use congas and marimba',
+    byGenre.latin.music.some((note) => note.voice === 'conga') &&
+      byGenre.latin.music.some((note) => note.voice === 'marimba'),
+  );
 
   const durationCases = Array.from({ length: 12 }, (_, i) => {
     const candidate = generateSpec(`AUDIO-LENGTH-${i}`);
@@ -1483,8 +1605,8 @@ section('The cast');
 {
   const worlds = PALETTE_NAMES.map((n) => PALETTES[n]);
   check(
-    'every world has characters in it',
-    worlds.every((w) => w.characters.length > 0 && w.characterCount > 0),
+    'legacy worlds keep their species cast; GP uses its separately tested personnel',
+    worlds.filter(w=>w.name!=='grandprix').every((w) => w.characters.length > 0 && w.characterCount > 0),
     worlds.filter((w) => w.characters.length === 0).map((w) => w.name).join(', '),
   );
   // Each character is its own Group and therefore its own handful of draw
@@ -1543,5 +1665,28 @@ section('Device memory budget');
   );
 }
 
+testApex(check);
+testRailway(check);
+const { testLogMagma } = await import('./test-log-magma.ts');
+testLogMagma(check);
+testWaterfallCamera(check);
+testTrackGraph(check);
+testGraphSim(check);
+const { testGraphPresentation } = await import('./test-graph-presentation.ts');
+testGraphPresentation(check);
+const { testGraphObservation } = await import('./test-graph-observation.ts');
+testGraphObservation(check);
+const { testGraphIntegration } = await import('./test-graph-integration.ts');
+testGraphIntegration(check);
+const { testSpace } = await import('./test-space.ts');
+testSpace(check);
+const { testPublicGraph } = await import('./test-public-graph.ts');
+testPublicGraph(check);
+testTunnelMountain(check);
+const { testPresentation } = await import('./test-presentation.ts');
+testPresentation(check);
+const { testJungle } = await import('./test-jungle.ts');
+testJungle(check);
+await testExportLifecycle(check);
 console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} — ${checks - failures}/${checks} checks\n`);
 process.exit(failures === 0 ? 1 * 0 : 1);

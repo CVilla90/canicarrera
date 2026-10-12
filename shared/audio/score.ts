@@ -64,7 +64,15 @@ export const INTRO_BARS = 2;
 /** Video time at which the bar grid begins. */
 export const BAR_ZERO = COUNTDOWN - INTRO_BARS * BAR;
 
-export const MUSIC_GENRES = ['dnb', 'kids', 'rock'] as const;
+export const MUSIC_GENRES = [
+  'dnb',
+  'kids',
+  'rock',
+  'arcade',
+  'electronic',
+  'orchestral',
+  'latin',
+] as const;
 export type MusicGenre = (typeof MUSIC_GENRES)[number];
 export const DEFAULT_MUSIC_GENRE: MusicGenre = 'dnb';
 
@@ -86,6 +94,10 @@ const GENRE_TEMPO: Record<MusicGenre, { bpm: number; introBars: number }> = {
   dnb: { bpm: BPM, introBars: INTRO_BARS },
   kids: { bpm: 132, introBars: 1 },
   rock: { bpm: 148, introBars: 1 },
+  arcade: { bpm: 156, introBars: 1 },
+  electronic: { bpm: 128, introBars: 1 },
+  orchestral: { bpm: 120, introBars: 1 },
+  latin: { bpm: 126, introBars: 1 },
 };
 
 export function isMusicGenre(value: unknown): value is MusicGenre {
@@ -122,6 +134,12 @@ export type Voice =
   | 'pluck'
   | 'guitar'
   | 'bassGuitar'
+  | 'chip'
+  | 'synthLead'
+  | 'strings'
+  | 'brass'
+  | 'marimba'
+  | 'conga'
   | 'riser'
   | 'impact';
 
@@ -275,8 +293,8 @@ export interface ScoreOptions {
  * impacts and arranges to a flat race instead of the real one.
  */
 export function buildScore(
-  spec: RaceSpec,
-  summary: SimSummary,
+  spec: Pick<RaceSpec, 'seed' | 'marbles'>,
+  summary: Pick<SimSummary, 'endTime' | 'videoDuration' | 'events' | 'tension'>,
   options: ScoreOptions = {},
 ): Score {
   const seed = options.seed ?? spec.seed;
@@ -386,6 +404,14 @@ function arrange(
       return arrangeKids(energies, rng, endTime, grid);
     case 'rock':
       return arrangeRock(energies, rng, endTime, grid);
+    case 'arcade':
+      return arrangeArcade(energies, rng, endTime, grid);
+    case 'electronic':
+      return arrangeElectronic(energies, rng, endTime, grid);
+    case 'orchestral':
+      return arrangeOrchestral(energies, rng, endTime, grid);
+    case 'latin':
+      return arrangeLatin(energies, rng, endTime, grid);
     case 'dnb':
       return arrangeDnb(energies, rng, endTime, grid);
   }
@@ -672,6 +698,155 @@ function arrangeRock(
   return notes.filter((note) => note.t < endTime + 2.2);
 }
 
+const ARCADE_ROOTS = [48, 50, 53, 55];
+const ARCADE_SCALE = [0, 3, 5, 7, 10, 12];
+
+/** Fast chiptune pulse with stepped arpeggios and compact drum-machine hits. */
+function arrangeArcade(
+  energies: Energy[],
+  rng: Rng,
+  endTime: number,
+  grid: MusicGrid,
+): MusicNote[] {
+  const notes: MusicNote[] = [];
+  const root = rng.pick(ARCADE_ROOTS);
+  const turn = rng.int(ARCADE_SCALE.length);
+  for (let bar = 0; bar < energies.length; bar++) {
+    const start = grid.barZero + bar * grid.bar;
+    const energy = energies[bar];
+    const at = (step: number): number => start + step * grid.step;
+    const chord = PROGRESSION[Math.floor(bar / 2) % PROGRESSION.length];
+    if (energy > 0) {
+      for (const step of energy === 3 ? [0, 6, 8, 14] : [0, 8]) {
+        push(notes, { t: at(step), voice: 'kick', note: 0, gain: 0.58, dur: 0.2 });
+      }
+      for (const step of [4, 12]) {
+        push(notes, { t: at(step), voice: 'snare', note: 0, gain: 0.48, dur: 0.16 });
+      }
+      push(notes, { t: start, voice: 'sub', note: root + chord - 24, gain: 0.42, dur: grid.step * 7 });
+      push(notes, { t: at(8), voice: 'sub', note: root + chord - 24, gain: 0.38, dur: grid.step * 7 });
+    }
+    const spacing = energy === 3 ? 1 : 2;
+    for (let step = 0; step < 16; step += spacing) {
+      const scale = ARCADE_SCALE[(turn + step / spacing + bar) % ARCADE_SCALE.length];
+      push(notes, {
+        t: at(step),
+        voice: 'chip',
+        note: root + chord + scale + 12,
+        gain: energy === 0 ? 0.13 : energy === 3 ? 0.23 : 0.18,
+        dur: grid.step * Math.min(1.45, spacing * 0.75),
+      });
+    }
+  }
+  return notes.filter((note) => note.t < endTime + 2.2);
+}
+
+const ELECTRONIC_ROOTS = [38, 41, 43, 45];
+
+/** Four-on-the-floor electronic profile with long pads and syncopated lead. */
+function arrangeElectronic(
+  energies: Energy[],
+  rng: Rng,
+  endTime: number,
+  grid: MusicGrid,
+): MusicNote[] {
+  const notes: MusicNote[] = [];
+  const root = rng.pick(ELECTRONIC_ROOTS);
+  for (let bar = 0; bar < energies.length; bar++) {
+    const start = grid.barZero + bar * grid.bar;
+    const energy = energies[bar];
+    const at = (step: number): number => start + step * grid.step;
+    const chord = PROGRESSION[Math.floor(bar / 2) % PROGRESSION.length];
+    if (energy > 0) {
+      for (const step of [0, 4, 8, 12]) {
+        push(notes, { t: at(step), voice: 'kick', note: 0, gain: energy === 3 ? 0.7 : 0.55, dur: 0.24 });
+      }
+      for (const step of [4, 12]) push(notes, { t: at(step), voice: 'snare', note: 0, gain: 0.38, dur: 0.17 });
+      for (const interval of [0, chord === 0 ? 3 : 4, 7]) {
+        push(notes, { t: start, voice: 'strings', note: root + chord + interval + 12, gain: 0.12, dur: grid.bar * 0.92 });
+      }
+      for (const step of energy === 3 ? [2, 5, 7, 10, 13, 15] : [2, 6, 10, 14]) {
+        push(notes, { t: at(step), voice: 'synthLead', note: root + chord + (step % 8) + 12, gain: 0.2, dur: grid.step * 1.5 });
+      }
+      push(notes, { t: start, voice: 'sub', note: root + chord - 12, gain: 0.42, dur: grid.bar * 0.88 });
+    } else {
+      push(notes, { t: start, voice: 'strings', note: root + 12, gain: 0.1, dur: grid.bar * 0.85 });
+    }
+  }
+  return notes.filter((note) => note.t < endTime + 2.2);
+}
+
+const ORCHESTRAL_ROOTS = [41, 43, 45, 48];
+const ORCHESTRAL_PROGRESSION = [0, 5, 8, 7];
+
+/** Cinematic profile with sustained strings, brass calls, and restrained impacts. */
+function arrangeOrchestral(
+  energies: Energy[],
+  rng: Rng,
+  endTime: number,
+  grid: MusicGrid,
+): MusicNote[] {
+  const notes: MusicNote[] = [];
+  const root = rng.pick(ORCHESTRAL_ROOTS);
+  for (let bar = 0; bar < energies.length; bar++) {
+    const start = grid.barZero + bar * grid.bar;
+    const energy = energies[bar];
+    const at = (step: number): number => start + step * grid.step;
+    const chord = ORCHESTRAL_PROGRESSION[Math.floor(bar / 2) % ORCHESTRAL_PROGRESSION.length];
+    for (const interval of [0, chord === 0 ? 3 : 4, 7]) {
+      push(notes, { t: start, voice: 'strings', note: root + chord + interval, gain: energy === 3 ? 0.2 : 0.13, dur: grid.bar * 0.94 });
+    }
+    if (energy >= 2) {
+      for (const step of [0, 8]) push(notes, { t: at(step), voice: 'impact', note: root - 12, gain: energy === 3 ? 0.48 : 0.32, dur: 0.9 });
+      for (const step of energy === 3 ? [0, 6, 10, 14] : [0, 8]) {
+        push(notes, { t: at(step), voice: 'brass', note: root + chord + 12, gain: 0.25, dur: grid.step * 2.4 });
+      }
+    }
+    if (bar % 2 === 1) {
+      push(notes, { t: at(12), voice: 'brass', note: root + chord + 19, gain: 0.18, dur: grid.step * 3 });
+    }
+  }
+  return notes.filter((note) => note.t < endTime + 2.2);
+}
+
+const LATIN_ROOTS = [48, 50, 53, 55];
+const LATIN_PROGRESSION = [0, 5, 7, 5];
+
+/** Syncopated Latin profile led by congas and a warm marimba ostinato. */
+function arrangeLatin(
+  energies: Energy[],
+  rng: Rng,
+  endTime: number,
+  grid: MusicGrid,
+): MusicNote[] {
+  const notes: MusicNote[] = [];
+  const root = rng.pick(LATIN_ROOTS);
+  for (let bar = 0; bar < energies.length; bar++) {
+    const start = grid.barZero + bar * grid.bar;
+    const energy = energies[bar];
+    const at = (step: number): number => start + step * grid.step;
+    const chord = LATIN_PROGRESSION[Math.floor(bar / 2) % LATIN_PROGRESSION.length];
+    for (const step of energy === 3 ? [0, 3, 6, 10, 12, 15] : [0, 3, 8, 11]) {
+      push(notes, { t: at(step), voice: 'conga', note: 0, gain: step % 3 === 0 ? 0.52 : 0.4, dur: 0.16 });
+    }
+    if (energy > 0) {
+      for (const step of [0, 6, 10]) {
+        push(notes, { t: at(step), voice: 'bassGuitar', note: root + chord - 24, gain: 0.4, dur: grid.step * 2.6 });
+      }
+    }
+    for (const [index, step] of [0, 3, 6, 10, 13].entries()) {
+      push(notes, {
+        t: at(step),
+        voice: 'marimba',
+        note: root + chord + [0, 4, 7, 9, 7][(index + bar) % 5],
+        gain: energy === 3 ? 0.3 : 0.22,
+        dur: grid.step * 1.9,
+      });
+    }
+  }
+  return notes.filter((note) => note.t < endTime + 2.2);
+}
+
 // ---------------------------------------------------------------- effects
 
 /**
@@ -683,7 +858,7 @@ function arrangeRock(
  * listener cannot see. A fixed per-marble seat keeps eight simultaneous events
  * separable, which is the actual job.
  */
-function soundEffects(spec: RaceSpec, events: SimEvent[], duration: number): SfxHit[] {
+function soundEffects(spec: Pick<RaceSpec, 'marbles'>, events: SimEvent[], duration: number): SfxHit[] {
   const hits: SfxHit[] = [];
   const count = Math.max(1, spec.marbles.length - 1);
   const seat = (id: number | undefined): number =>

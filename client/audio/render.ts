@@ -92,7 +92,6 @@ export async function encodeAudioBuffer(
   encoder: AudioEncoder,
   onChunk?: () => void,
 ): Promise<void> {
-  const yieldToLoop = makeYield();
   const channels = buffer.numberOfChannels;
   const sampleRate = buffer.sampleRate;
   /** ~21 ms per chunk. Small enough that the queue never grows a full second. */
@@ -102,38 +101,43 @@ export async function encodeAudioBuffer(
     source.push(buffer.getChannelData(channel));
   }
 
-  for (let offset = 0; offset < buffer.length; offset += frames) {
-    const count = Math.min(frames, buffer.length - offset);
-    const planar = new Float32Array(count * channels);
-    for (let channel = 0; channel < channels; channel++) {
-      planar.set(source[channel].subarray(offset, offset + count), channel * count);
-    }
-    const data = new AudioData({
-      format: 'f32-planar',
-      sampleRate,
-      numberOfFrames: count,
-      numberOfChannels: channels,
-      timestamp: Math.round((offset / sampleRate) * 1_000_000),
-      data: planar,
-    });
-    try {
-      encoder.encode(data);
-    } finally {
-      // Same discipline as `VideoFrame`: never leave one unclosed.
-      data.close();
-    }
-    onChunk?.();
+  const yieldToLoop = makeYield();
+  try {
+    for (let offset = 0; offset < buffer.length; offset += frames) {
+      const count = Math.min(frames, buffer.length - offset);
+      const planar = new Float32Array(count * channels);
+      for (let channel = 0; channel < channels; channel++) {
+        planar.set(source[channel].subarray(offset, offset + count), channel * count);
+      }
+      const data = new AudioData({
+        format: 'f32-planar',
+        sampleRate,
+        numberOfFrames: count,
+        numberOfChannels: channels,
+        timestamp: Math.round((offset / sampleRate) * 1_000_000),
+        data: planar,
+      });
+      try {
+        encoder.encode(data);
+      } finally {
+        // Same discipline as `VideoFrame`: never leave one unclosed.
+        data.close();
+      }
+      onChunk?.();
 
-    // Backpressure. The audio encoder is far cheaper than the video one, but a
-    // 70-second file is still 3000 chunks and letting them pile up on a phone is
-    // the same mistake in a smaller coat.
-    //
-    // ⚠️ `setTimeout` here is a hang, not a slowdown. A 70-second race is ~3300
-    // chunks, and a background tab clamps nested timeouts to one second — an
-    // export left in another tab sat in the `audio` phase indefinitely. The
-    // MessageChannel yield is not throttled.
-    if (encoder.encodeQueueSize > 24) {
-      await yieldToLoop();
+      // Backpressure. The audio encoder is far cheaper than the video one, but a
+      // 70-second file is still 3000 chunks and letting them pile up on a phone is
+      // the same mistake in a smaller coat.
+      //
+      // ⚠️ `setTimeout` here is a hang, not a slowdown. A 70-second race is ~3300
+      // chunks, and a background tab clamps nested timeouts to one second — an
+      // export left in another tab sat in the `audio` phase indefinitely. The
+      // MessageChannel yield is not throttled.
+      if (encoder.encodeQueueSize > 24) {
+        await yieldToLoop();
+      }
     }
+  } finally {
+    yieldToLoop.dispose();
   }
 }

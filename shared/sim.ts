@@ -429,7 +429,7 @@ export interface SimSummary {
  * frames it is about to draw.
  */
 export function simulate(spec: RaceSpec, track?: Track, options: SimOptions = {}): SimSummary {
-  const sim = new RaceSim(spec, track, options);
+  const sim = createRaceSim(spec, track, options);
   let guard = Math.ceil((PHYSICS.maxRaceSeconds + COUNTDOWN) / PHYSICS.dt) + 10;
   while (sim.phase !== 'finished' && guard-- > 0) sim.step();
   return {
@@ -445,4 +445,22 @@ export function simulate(spec: RaceSpec, track?: Track, options: SimOptions = {}
     events: sim.events,
     tension: sim.tension,
   };
+}
+
+export class UnsupportedSimulationVersion extends Error {
+  constructor(readonly version: number) {
+    super(`Unsupported simulation version: ${String(version)}`);
+    this.name = 'UnsupportedSimulationVersion';
+  }
+}
+
+/** One version boundary for curation, replay, audio tracing and client playback.
+ * RaceSim remains the frozen v1 implementation; future engines get a distinct
+ * dispatch case instead of silently running old specs through new equations.
+ */
+export function createRaceSim(spec: RaceSpec, track?: Track, options: SimOptions = {}): RaceSim {
+  switch (spec.version) {
+    case 1: return new RaceSim(spec, track, options);
+    default: throw new UnsupportedSimulationVersion(spec.version);
+  }
 }

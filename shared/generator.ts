@@ -10,18 +10,23 @@
  */
 import { stream, SIM_STREAMS, type Rng } from './rng.ts';
 import {
-  GENERATOR_VERSION,
+  LEGACY_ARCHETYPE_NAMES,
   MARBLE_COUNT,
   SIM_VERSION,
   type ArchetypeName,
+  type LegacyArchetypeName,
+  type GeneratorVersion,
   type MarbleSpec,
   type PaletteName,
   type RaceSpec,
   type Segment,
   type TrackSpec,
 } from './spec.ts';
-import { MARBLE_NAMES, PALETTES, PALETTE_NAMES } from './palette.ts';
+import { MARBLE_NAMES, PALETTES, PALETTE_NAMES, PUBLIC_WORLD_NAMES } from './palette.ts';
+import { simulate } from './sim.ts';
 import { buildTrack, selfIntersects } from './track.ts';
+import { buildCircuitTrack } from './circuitGenerator.ts';
+import { validateGenerationFields } from './raceLink.ts';
 
 /** How the body of the track is composed, per archetype. */
 interface Grammar {
@@ -34,7 +39,7 @@ interface Grammar {
   lengthRange: [number, number];
 }
 
-const GRAMMARS: Record<ArchetypeName, Grammar> = {
+const GRAMMARS: Record<LegacyArchetypeName, Grammar> = {
   descenso: {
     label: 'Descenso',
     blurb: 'Curvas largas y bajadas limpias.',
@@ -72,8 +77,8 @@ const GRAMMARS: Record<ArchetypeName, Grammar> = {
   },
 };
 
-export const ARCHETYPES = GRAMMARS;
-export const ARCHETYPE_NAMES = Object.keys(GRAMMARS) as ArchetypeName[];
+export const ARCHETYPES = {...GRAMMARS, circuito:{label:'Circuito',blurb:'Rectas, chicana y horquilla en un circuito de descenso suave.'}};
+export const ARCHETYPE_NAMES: readonly ArchetypeName[] = [...LEGACY_ARCHETYPE_NAMES,'circuito'];
 
 /**
  * How much lateral wiggle stretches a chicane's real path beyond its horizontal
@@ -169,7 +174,7 @@ function makeSegment(kind: Segment['k'], rng: Rng, slopeScale: number): Segment 
   }
 }
 
-function buildTrackSpec(rng: Rng, archetype: ArchetypeName): TrackSpec {
+function buildTrackSpec(rng: Rng, archetype: LegacyArchetypeName): TrackSpec {
   const grammar = GRAMMARS[archetype];
   const kinds = Object.keys(grammar.weights) as Segment['k'][];
   const weights = kinds.map((k) => grammar.weights[k] ?? 0);
@@ -241,6 +246,8 @@ function buildMarbles(rng: Rng, grid: Rng, palette: PaletteName): MarbleSpec[] {
 }
 
 export interface GenerateOptions {
+  /** Explicit seed calls default to legacy v3. New-race callers select v4. */
+  generator?: GeneratorVersion;
   /** Force an archetype instead of rolling for one. */
   archetype?: ArchetypeName;
   /** Force a palette. */
@@ -257,12 +264,15 @@ export interface GenerateOptions {
  * we happened to retry.
  */
 export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec {
+  const {generator} = validateGenerationFields(opts);
   const meta = stream(seed, 'meta');
-  const archetype = opts.archetype ?? meta.pick(ARCHETYPE_NAMES);
-  const palette = opts.palette ?? meta.pick(PALETTE_NAMES);
+  // Freeze both ordering and meta draw consumption for every existing seed.
+  // Circuit is opt-in in v4; fully random distribution intentionally stays stable.
+  const archetype = opts.archetype ?? meta.pick(LEGACY_ARCHETYPE_NAMES);
+  const palette = opts.palette ?? meta.pick(generator === 6 ? PUBLIC_WORLD_NAMES : PALETTE_NAMES);
 
-  let track: TrackSpec | null = null;
-  for (let attempt = 0; attempt < 8; attempt++) {
+  let track: TrackSpec | null = archetype === 'circuito' ? buildCircuitTrack(seed) : null;
+  for (let attempt = 0; archetype !== 'circuito' && attempt < 8; attempt++) {
     const rng = stream(seed, attempt === 0 ? SIM_STREAMS.track : `${SIM_STREAMS.track}#${attempt}`);
     const candidate = buildTrackSpec(rng, archetype);
     if (!selfIntersects(buildTrack(candidate))) {
@@ -281,9 +291,9 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
     palette,
   );
 
-  return {
+  const spec: RaceSpec = {
     version: SIM_VERSION,
-    generator: GENERATOR_VERSION,
+    generator,
     seed,
     simSeed: opts.simSeed ?? seed,
     archetype,
@@ -291,4 +301,32 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
     track,
     marbles,
   };
+  return generator === 6 ? extendRace(spec) : spec;
+}
+
+/** Stretch the existing course rather than adding twenty seconds of dead straight.
+ * Slope and topology survive; curvature, overtakes and results may evolve in g6.
+ * Measurement uses the frozen simulator, so slow and fast seeds get the same
+ * duration increase. The fully expanded result needs no calibration at replay.
+ */
+function extendRace(spec: RaceSpec): RaceSpec {
+  const baseline = simulate(spec).metrics.duration;
+  const target = Math.min(125, baseline + 20);
+  const original = spec.track;
+  let scale = Math.max(1, target / Math.max(baseline, 1)), result = spec;
+  for (let attempt = 0; attempt < 4; attempt++) {
+    const segments = original.segments.map(segment => {
+      const expanded = { ...segment, drop: segment.drop * scale };
+      if ('len' in expanded) expanded.len *= scale;
+      if ('radius' in expanded) expanded.radius *= scale;
+      if ('swing' in expanded) expanded.swing *= scale;
+      if ('amp' in expanded) expanded.amp *= scale;
+      return expanded;
+    });
+    result = { ...spec, track: { ...original, segments, finishOffset: original.finishOffset * scale } };
+    const duration = simulate(result).metrics.duration;
+    if (Math.abs(duration - target) < .3) break;
+    scale = Math.max(1, scale * target / Math.max(duration, 1));
+  }
+  return result;
 }

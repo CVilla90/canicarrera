@@ -7,6 +7,7 @@
  * are explicit.
  */
 import type { Track } from '@shared/track.ts';
+import type { TrackGraph } from '@shared/trackGraph.ts';
 
 export const TERRAIN_SEGMENTS = 64;
 export const TERRAIN_TRACK_CORRIDOR = 7.5;
@@ -30,6 +31,8 @@ export interface TerrainHeightfield {
   cellSize: number;
   /** Complete world-space terrain height, including relief and clearance. */
   heightAt: (x: number, z: number) => number;
+  /** Interpolated height of the actual PlaneGeometry triangles, for foundations. */
+  meshHeightAt: (x: number, z: number) => number;
 }
 
 /**
@@ -52,11 +55,31 @@ export function buildTerrainHeightfield(
 
   const sampleCount = Math.max(1, Math.ceil(track.total / TERRAIN_SPINE_SPACING));
   const spine: TerrainSpinePoint[] = [];
-  let lowest = Infinity;
-  let courseReach = 0;
   for (let i = 0; i <= sampleCount; i++) {
     const p = track.table.frameAt((i / sampleCount) * track.total).p;
     spine.push({ x: p.x, y: p.y, z: p.z });
+  }
+
+  return terrainFromSpine(centre, spine, reliefScale, segments);
+}
+
+/** Reserve every physical edge; never carve only the leader's chosen route. */
+export function buildGraphTerrainHeightfield(graph: TrackGraph, reliefScale: number, segments = TERRAIN_SEGMENTS): TerrainHeightfield {
+  const centre = { x: (graph.bounds.min.x + graph.bounds.max.x) / 2,
+    y: (graph.bounds.min.y + graph.bounds.max.y) / 2, z: (graph.bounds.min.z + graph.bounds.max.z) / 2 };
+  const spine: TerrainSpinePoint[] = [];
+  for (const edge of graph.edges.values()) {
+    const count = Math.max(1, Math.ceil(edge.length / TERRAIN_SPINE_SPACING));
+    for (let i = 0; i <= count; i++) {
+      const p = edge.table.frameAt(i * edge.length / count).p; spine.push({ x: p.x, y: p.y, z: p.z });
+    }
+  }
+  return terrainFromSpine(centre, spine, reliefScale, segments);
+}
+
+function terrainFromSpine(centre: TerrainSpinePoint, spine: TerrainSpinePoint[], reliefScale: number, segments: number): TerrainHeightfield {
+  let lowest = Infinity, courseReach = 0;
+  for (const p of spine) {
     lowest = Math.min(lowest, p.y);
     courseReach = Math.max(courseReach, Math.hypot(p.x - centre.x, p.z - centre.z));
   }
@@ -104,12 +127,34 @@ export function buildTerrainHeightfield(
     return Math.min(trackFollowing + relief, clearanceCeiling);
   };
 
-  return {
-    centre,
-    reach,
-    size,
-    segments: safeSegments,
-    cellSize,
-    heightAt,
+  return { centre, reach, size, segments:safeSegments, cellSize, heightAt,
+    meshHeightAt:terrainTriangleSampler(centre,size,safeSegments,cellSize,heightAt) };
+}
+
+/** Recompute real triangle foundations after a cosmetic heightfield carve. */
+export function withTerrainHeight(field:TerrainHeightfield,heightAt:TerrainHeightfield['heightAt']):TerrainHeightfield {
+  return {...field,heightAt,meshHeightAt:terrainTriangleSampler(field.centre,field.size,field.segments,field.cellSize,heightAt)};
+}
+
+function terrainTriangleSampler(centre:TerrainSpinePoint,size:number,safeSegments:number,cellSize:number,heightAt:TerrainHeightfield['heightAt']) {
+  const grid = new Map<number, number>();
+  const vertexHeight = (ix: number, iz: number): number => {
+    const key = iz * (safeSegments + 1) + ix;
+    let value = grid.get(key);
+    if (value === undefined) {
+      value = heightAt(centre.x - size / 2 + ix * cellSize, centre.z - size / 2 + iz * cellSize);
+      grid.set(key, value);
+    }
+    return value;
   };
+  const meshHeightAt = (x: number, z: number): number => {
+    const gx = Math.max(0, Math.min(safeSegments, (x - centre.x + size / 2) / cellSize));
+    const gz = Math.max(0, Math.min(safeSegments, (z - centre.z + size / 2) / cellSize));
+    const ix = Math.min(safeSegments - 1, Math.floor(gx)), iz = Math.min(safeSegments - 1, Math.floor(gz));
+    const u = gx - ix, v = gz - iz;
+    // PlaneGeometry's diagonal joins the upper-right and lower-left vertices.
+    if (u + v <= 1) return vertexHeight(ix, iz) * (1-u-v) + vertexHeight(ix+1, iz) * u + vertexHeight(ix, iz+1) * v;
+    return vertexHeight(ix+1, iz+1) * (u+v-1) + vertexHeight(ix+1, iz) * (1-v) + vertexHeight(ix, iz+1) * (1-u);
+  };
+  return meshHeightAt;
 }

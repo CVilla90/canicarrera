@@ -18,9 +18,14 @@
  * encoder was written with `setTimeout` and hung a hidden-tab export in the
  * `audio` phase for over a minute before finishing. One helper, both callers.
  */
-export function makeYield(): () => Promise<void> {
+export interface LoopYield {
+  (): Promise<void>;
+  dispose(): void;
+}
+
+export function makeYield(): LoopYield {
   if (typeof MessageChannel === 'undefined') {
-    return () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+    return Object.assign(() => new Promise<void>((resolve) => setTimeout(resolve, 0)), { dispose() {} });
   }
   const channel = new MessageChannel();
   let resolveNext: (() => void) | null = null;
@@ -29,9 +34,18 @@ export function makeYield(): () => Promise<void> {
     resolveNext = null;
     resolve?.();
   };
-  return () =>
+  let disposed = false;
+  return Object.assign(() =>
     new Promise<void>((resolve) => {
+      if (disposed) { resolve(); return; }
       resolveNext = resolve;
       channel.port2.postMessage(null);
-    });
+    }), { dispose() {
+      disposed = true;
+      channel.port1.onmessage = null;
+      channel.port1.close();
+      channel.port2.close();
+      resolveNext?.();
+      resolveNext = null;
+    } });
 }

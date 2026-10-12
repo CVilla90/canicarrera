@@ -9,6 +9,7 @@
  * Examples:
  *   node tools/run-browser-benchmark.mjs --quality=1080p30
  *   node tools/run-browser-benchmark.mjs --quality=1080p30 --genre=rock
+ *   node tools/run-browser-benchmark.mjs --quality=1080p30 --genre=orchestral
  *   node tools/run-browser-benchmark.mjs --quality=1080p60 --cpu-throttle=4 --hardware-concurrency=4
  *   node tools/run-browser-benchmark.mjs --mode=low-power --probe-only
  *   node tools/run-browser-benchmark.mjs --mode=swiftshader --probe-only
@@ -17,11 +18,12 @@
  */
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { mkdtemp, mkdir, readdir, rm, stat } from 'node:fs/promises';
+import { mkdtemp, mkdir, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { basename, join, resolve } from 'node:path';
 import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
 const args = new Map(
   process.argv.slice(2).map((arg) => {
@@ -50,8 +52,10 @@ async function main() {
     throw new Error(`Full B1 runs accept 1080p30 or 1080p60, not ${quality}.`);
   }
   if (!(cpuThrottle >= 1)) throw new Error('cpu-throttle must be at least 1.');
-  if (!['dnb', 'kids', 'rock'].includes(genre)) {
-    throw new Error(`Unknown genre ${genre}; use dnb, kids, or rock.`);
+  if (!['dnb', 'kids', 'rock', 'arcade', 'electronic', 'orchestral', 'latin'].includes(genre)) {
+    throw new Error(
+      `Unknown genre ${genre}; use dnb, kids, rock, arcade, electronic, orchestral, or latin.`,
+    );
   }
 
   const runName = [
@@ -85,6 +89,7 @@ async function main() {
   const { targetId } = await browser.call('Target.createTarget', { url: 'about:blank' });
   const target = await waitForTarget(port, targetId);
   page = await Cdp.connect(target.webSocketDebuggerUrl);
+  await page.call('Page.bringToFront');
   await Promise.all([
     page.call('Page.enable'),
     page.call('Runtime.enable'),
@@ -92,6 +97,12 @@ async function main() {
     page.call('HeapProfiler.enable'),
   ]);
   await page.call('Emulation.setCPUThrottlingRate', { rate: cpuThrottle });
+  if(args.has('apex-lifecycle')) await page.call('Page.addScriptToEvaluateOnNewDocument',{
+    source:(await import('./lifecycle-instrumentation.mjs')).lifecycleInstrumentation,
+  });
+  if(args.has('apex-ui-checks')||args.has('apex-lifecycle')) await page.call('Page.addScriptToEvaluateOnNewDocument',{
+    source:`localStorage.setItem('canicarrera.autoNext','false');`,
+  });
   if (hardwareConcurrency > 0) {
     await page.call('Emulation.setHardwareConcurrencyOverride', {
       hardwareConcurrency,
@@ -106,6 +117,9 @@ async function main() {
 
   const url = new URL(serverUrl);
   url.searchParams.set('c', seed);
+  for(const [option,query] of [['world','world'],['track','track'],['generator','g']]) {
+    if(args.has(option)) url.searchParams.set(query,args.get(option));
+  }
   await page.call('Page.navigate', { url: url.href });
   const bootStart = Date.now();
   await waitFor(
@@ -115,8 +129,41 @@ async function main() {
     'production app and capability probe',
   );
   const bootMs = Date.now() - bootStart;
+  const uiChecks=args.has('apex-ui-checks')
+    ? await (await import('./check-apex-ui.mjs')).checkApexUi(page,browser,url.href,downloadDir,{evaluate,waitFor,delay})
+    : null;
   const genreControl = await selectGenre(page, genre);
   const before = await collectPageState(page);
+  const captureReferences = !probeOnly && (uiChecks || args.has('encoded-references'));
+  if(captureReferences) await evaluate(page,`(() => {
+    const scene=window.__canicarrera,sim=new scene.sim.constructor(scene.spec,scene.graph?false:scene.track);sim.advanceTo(scene.timeline.summary.videoDuration);
+    const countdown=sim.time-sim.raceTime;
+    const fps=${quality==='1080p60'?60:30};
+    const frames=new Set([1.5,3,18,34,sim.finishOrder[0].finishTime+countdown+.05,sim.endTime+3.5].map(t=>Math.round(t*fps)));
+    const cutFrames=new Set();
+    if(${args.has('cut-references')}) for(const shot of scene.timeline.plan.shots.slice(1)) {
+      const cut=Math.ceil(shot.startTime*fps-1e-7);
+      for(const frame of [cut-1,cut,cut+1]) {frames.add(frame);cutFrames.add(frame);}
+      if(shot.waterView)frames.add(Math.round((shot.startTime+shot.endTime)*fps/2));
+    }
+    const passageFrames=[];
+    if(${args.has('passage-references')}) {
+      const p=scene.world?.setPiece;
+      if(!p || p.kind==='jungle-ruin')throw Error('Requested a mountain traversal reference but this course has no tunnel.');
+      for(const s of [p.startS-8,p.startS+1,(p.startS+p.endS)/2,p.endS-1,p.endS+8]) {
+        for(let t=3;t<scene.timeline.firstFinishTime;t+=.1) {
+          const sample=scene.timeline.sample(t,16/9);
+          if(sample.marbles[sample.standings[0]].s>=s){const f=Math.round(t*fps);frames.add(f);passageFrames.push(f);break;}
+        }
+      }
+      if(passageFrames.length!==5)throw Error('Incomplete mountain traversal reference coverage.');
+    }
+    window.__apexReferenceCoverage={cuts:${args.has('cut-references')},expected:frames.size,cutFrames:[...cutFrames],passageFrames,cameraPlan:scene.timeline.plan};
+    const draw=scene.renderFrameAt.bind(scene);window.__apexEncodedReferences=[];
+    scene.renderFrameAt=(time,dt)=>{draw(time,dt);const frame=Math.round(time*fps);
+      if(scene.exporting&&frames.has(frame)){frames.delete(frame);window.__apexEncodedReferences.push({frame,time,data:scene.renderer.domElement.toDataURL('image/png')});}
+    };
+  })()`);
 
   let exportResult = null;
   if (!probeOnly) {
@@ -129,7 +176,29 @@ async function main() {
       timeoutMs: cpuThrottle > 1 ? 1_200_000 : 900_000,
     });
   }
+  if(captureReferences) {
+    await writeFile(join(downloadDir,'export-recovery.json'),JSON.stringify({
+      status:'Download complete; benchmark finalization pending',
+      spec:before.spec,quality,file:exportResult.file,
+      referenceManifest:'encoded-references.json',
+    },null,2));
+    // Keep large PNG payloads out of aggregate CDP responses. Persist each image
+    // immediately so a later interruption does not lose the whole capture set.
+    const references=await evaluate(page,'window.__apexEncodedReferences.map(({frame,time})=>({frame,time}))');
+    for(const [index,frame] of references.entries()) {
+      const data=await evaluate(page,`window.__apexEncodedReferences[${index}].data`);
+      frame.file=`reference-${frame.frame}.png`;
+      await writeFile(join(downloadDir,frame.file),Buffer.from(data.split(',')[1],'base64'));
+      await evaluate(page,`delete window.__apexEncodedReferences[${index}].data`);
+    }
+    await writeFile(join(downloadDir,'encoded-references.json'),JSON.stringify(references,null,2));
+    await writeFile(join(downloadDir,'encoded-coverage.json'),JSON.stringify(await evaluate(page,'window.__apexReferenceCoverage'),null,2));
+  }
 
+  const lifecycle=args.has('apex-lifecycle')
+    ? await (await import('./check-apex-lifecycle.mjs')).checkApexLifecycle(page,browser,downloadDir,{
+      evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl,
+    }) : null;
   await page.call('HeapProfiler.collectGarbage').catch(() => undefined);
   await delay(500);
   const after = await collectPageState(page);
@@ -158,9 +227,19 @@ async function main() {
     after,
     performance: pickPerformanceMetrics(performanceMetrics),
     export: exportResult,
+    uiChecks,
+    lifecycle,
   };
 
+    await writeFile(join(downloadDir,'benchmark-result.json'),JSON.stringify(result,null,2));
     process.stdout.write(`\nBENCHMARK_RESULT ${JSON.stringify(result)}\n`);
+  } catch(error) {
+    if(page) {
+      const diagnostic=await evaluate(page,`({text:document.body.innerText,time:window.__canicarrera?.sim?.time,phase:window.__canicarrera?.sim?.phase,running:window.__canicarrera?.isRunning,hidden:document.hidden,url:location.href})`).catch(()=>null);
+      await writeFile(join(downloadDir,'failure.json'),JSON.stringify({error:String(error),diagnostic},null,2));
+      process.stderr.write(`BENCHMARK_FAILURE ${JSON.stringify(diagnostic)}\n`);
+    }
+    throw error;
   } finally {
     await page?.close().catch(() => undefined);
     if (browser) {
@@ -205,6 +284,7 @@ function statSyncSafe(path) {
 function launchBrowser(path, debuggingPort, userDataDir, renderMode) {
   const browserArgs = [
     '--headless=new',
+    '--disable-extensions',
     `--remote-debugging-port=${debuggingPort}`,
     `--user-data-dir=${userDataDir}`,
     '--no-first-run',
@@ -250,20 +330,27 @@ async function assertServer(url) {
 
 async function runUiExport(cdp, options) {
   process.stdout.write(`Starting ${options.quality} production UI export...\n`);
-  await waitFor(
-    cdp,
-    `Array.from(document.querySelectorAll('button')).some((button) => /skip to the end|saltar al final/i.test(button.title || button.textContent || ''))`,
-    30_000,
-    'race skip control',
-  );
   await evaluate(cdp, `(() => {
     const button = Array.from(document.querySelectorAll('button')).find((item) =>
       /skip to the end|saltar al final/i.test(item.title || item.textContent || '')
     );
-    button?.click();
-    return Boolean(button);
+    if (button) {
+      button.click();
+      return 'ui-control';
+    }
+    // The control is only rendered during the racing phase. A fast harness can
+    // arrive during countdown, while a throttled one can arrive after results;
+    // use the same fixed-step sim directly so the benchmark is phase-agnostic.
+    const sim = window.__canicarrera?.sim;
+    let guard = 40000;
+    while (sim && sim.phase !== 'finished' && guard-- > 0) sim.step();
+    return sim?.phase ?? null;
   })()`);
 
+  // Headless Edge may stop RAF when a reloaded tab reports hidden. Publish one
+  // real scene frame after fast-forwarding so React receives the finished HUD.
+  await delay(150);
+  await evaluate(cdp,`(() => {const scene=window.__canicarrera;scene.renderFrameAt(scene.sim.time,1/60);})()`);
   await waitFor(
     cdp,
     `Array.from(document.querySelectorAll('button')).some((button) => /^(export mp4|exportar mp4)$/i.test((button.textContent || '').trim()))`,
@@ -334,6 +421,7 @@ async function runUiExport(cdp, options) {
   }
 
   const clickWall = Date.now();
+  await options.beforeStart?.();
   await evaluate(cdp, `(() => {
     const start = Array.from(document.querySelectorAll('button')).find((item) =>
       /exportar mp4|export mp4/i.test(item.textContent || '') &&
@@ -342,6 +430,15 @@ async function runUiExport(cdp, options) {
     start?.click();
     return Boolean(start);
   })()`);
+
+  if(options.expectedOutcome) {
+    await options.afterStart?.();
+    const condition=options.expectedOutcome==='cancel'
+      ? `Boolean(document.querySelector('input[type="checkbox"]')) && !window.__canicarrera.exporting`
+      : `/exportación falló|export failed/i.test(document.body.innerText)`;
+    await waitFor(cdp,condition,30000,`export ${options.expectedOutcome}`);
+    return {outcome:options.expectedOutcome,text:await evaluate(cdp,'document.body.innerText')};
+  }
 
   let lastReport = 0;
   await waitFor(
@@ -433,7 +530,7 @@ async function collectPageState(cdp) {
     const scene = window.__canicarrera;
     const gl = scene?.renderer?.getContext?.();
     const debug = gl?.getExtension?.('WEBGL_debug_renderer_info');
-    const capabilityRaw = localStorage.getItem('canicarrera.capability.v4');
+    const capabilityRaw = localStorage.getItem('canicarrera.capability.v5');
     const info = scene?.renderer?.info;
     return {
       url: location.href,
@@ -471,7 +568,9 @@ async function collectPageState(cdp) {
         total: performance.memory.totalJSHeapSize,
         limit: performance.memory.jsHeapSizeLimit,
       } : null,
-      capability: capabilityRaw ? JSON.parse(capabilityRaw) : null,
+      spec:scene?.spec??null,
+      preset:scene?.renderPreset?.id??null,
+      capability: capabilityRaw ? JSON.parse(capabilityRaw).benchmark : null,
     };
   })()`);
 }
@@ -664,4 +763,7 @@ class Cdp {
   }
 }
 
-await main();
+export { Cdp, evaluate, waitFor, delay, freePort, waitForJson, waitForTarget,
+  launchBrowser, resolveBrowser, compactGpuInfo };
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) await main();

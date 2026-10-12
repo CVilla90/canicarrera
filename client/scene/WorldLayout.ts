@@ -13,7 +13,7 @@
  */
 import type { Palette, PropKind } from '@shared/palette.ts';
 import { COSMETIC, stream, type Rng } from '@shared/rng.ts';
-import type { Track } from '@shared/track.ts';
+import type { TrackFrame } from '@shared/curve.ts';
 
 /** Fine enough that the chord of the tightest generated turn misses by <3 cm. */
 export const TRACK_PLAN_SAMPLE_SPACING = 1.5;
@@ -39,6 +39,15 @@ const MAX_ATTEMPTS_PER_PROP = 96;
 export interface PlanPoint {
   x: number;
   z: number;
+  /** Starts another physical edge; do not invent a segment across their gap. */
+  move?: boolean;
+}
+
+/** Decoration anchors in physical metres. This is never a simulation Track. */
+export interface SceneryCourse {
+  total: number; finishS: number;
+  table: { frameAt: (physicalS: number) => TrackFrame };
+  clearancePlan?: readonly PlanPoint[];
 }
 
 export interface PropPlacement {
@@ -72,9 +81,10 @@ export type GroundHeightAt = (x: number, z: number) => number;
 
 /** Samples the whole centreline, including both endpoints. */
 export function sampleTrackPlan(
-  track: Track,
+  track: SceneryCourse,
   spacing = TRACK_PLAN_SAMPLE_SPACING,
 ): PlanPoint[] {
+  if (track.clearancePlan) return track.clearancePlan.map(p => ({ ...p }));
   const count = Math.max(1, Math.ceil(track.total / Math.max(spacing, 0.1)));
   const points: PlanPoint[] = [];
   for (let i = 0; i <= count; i++) {
@@ -93,6 +103,7 @@ export function distanceToTrackPlan(x: number, z: number, points: readonly PlanP
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];
     const b = points[i];
+    if (b.move) continue;
     const dx = b.x - a.x;
     const dz = b.z - a.z;
     const lengthSquared = dx * dx + dz * dz;
@@ -147,8 +158,37 @@ interface Shape {
   radius: number;
 }
 
+/** Maximum X/Z radius of all six vertices of a scaled, axis-rotated octahedron. */
+export function tiltedOctahedronRadius(sx: number, sy: number, sz: number,
+  ax: number, ay: number, az: number, angle: number): number {
+  const c = Math.cos(angle), s = Math.sin(angle), k = 1 - c;
+  return Math.max(
+    sx * Math.hypot(c + k * ax * ax, k * ax * az - s * ay),
+    sy * Math.hypot(k * ax * ay - s * az, k * ay * az + s * ax),
+    sz * Math.hypot(k * ax * az + s * ay, c + k * az * az),
+  );
+}
+
 function shapeFor(kind: PropKind, rng: Rng): Shape | null {
   if (kind === 'none') return null;
+
+  if (kind === 'grandstands') {
+    const length = rng.range(7, 16);
+    const depth = rng.range(2.5, 5.5);
+    const height = rng.range(2.8, 6.5);
+    return {
+      scaleX: length,
+      scaleY: height,
+      scaleZ: depth,
+      axisX: 0,
+      axisY: 1,
+      axisZ: 0,
+      // Small yaw jitter is applied around the course tangent below.
+      angle: rng.signed() * 0.12,
+      // BoxGeometry is centred and unit-sized, so these are half extents.
+      radius: Math.hypot(length * 0.5, depth * 0.5),
+    };
+  }
 
   if (kind === 'dunes') {
     const s = rng.range(9, 26);
@@ -163,13 +203,16 @@ function shapeFor(kind: PropKind, rng: Rng): Shape | null {
       axisY: 1,
       axisZ: 0,
       angle: rng.next() * Math.PI,
-      // The tall octahedron leans by up to 0.4 rad. Its Y extent therefore
-      // contributes to its plan-view footprint; using only X/Z allowed the tip
-      // of a large shard to lean into the track even when its base was clear.
+      // The squashed dune is fully bounded by its largest scaled axis.
       radius: Math.max(scaleX, scaleY, scaleZ),
     };
   }
 
+  if (kind === 'basalt') {
+    const scaleX = rng.range(1.6, 4.8), scaleY = rng.range(1, 3.4), scaleZ = rng.range(1.4, 4.1);
+    return { scaleX, scaleY, scaleZ, axisX: 0, axisY: 1, axisZ: 0,
+      angle: rng.range(0, Math.PI * 2), radius: Math.max(scaleX, scaleZ) };
+  }
   if (kind === 'shards') {
     const s = rng.range(2.5, 9);
     const axisX = rng.signed();
@@ -179,15 +222,18 @@ function shapeFor(kind: PropKind, rng: Rng): Shape | null {
     const scaleX = s * rng.range(0.4, 0.8);
     const scaleY = s * rng.range(1.4, 3);
     const scaleZ = s * rng.range(0.4, 0.8);
+    const ax = axisX / axisLength, ay = axisY / axisLength, az = axisZ / axisLength;
+    const angle = rng.signed() * 0.4;
     return {
       scaleX,
       scaleY,
       scaleZ,
-      axisX: axisX / axisLength,
-      axisY: axisY / axisLength,
-      axisZ: axisZ / axisLength,
-      angle: rng.signed() * 0.4,
-      radius: Math.max(scaleX, scaleZ),
+      axisX: ax,
+      axisY: ay,
+      axisZ: az,
+      angle,
+      // Tall tilted tips count too, not only the unrotated base width.
+      radius: tiltedOctahedronRadius(scaleX, scaleY, scaleZ, ax, ay, az, angle),
     };
   }
 
@@ -209,7 +255,7 @@ function shapeFor(kind: PropKind, rng: Rng): Shape | null {
 
 /** Dunes may merge softly; solid trees and shards need more distinct silhouettes. */
 function propSpacingFactor(kind: PropKind): number {
-  return kind === 'dunes' ? 0.5 : 0.9;
+  return kind === 'dunes' ? 0.5 : kind === 'grandstands' ? 0.7 : 0.9;
 }
 
 function clearsOtherProps(candidate: PropPlacement, placed: readonly PropPlacement[], kind: PropKind): boolean {
@@ -230,7 +276,7 @@ function clearsOtherProps(candidate: PropPlacement, placed: readonly PropPlaceme
  */
 export function buildPropLayout(
   palette: Palette,
-  track: Track,
+  track: SceneryCourse,
   seed: string,
   groundHeightAt: GroundHeightAt,
   options: PropLayoutOptions = {},
@@ -263,7 +309,10 @@ export function buildPropLayout(
     const side = rng.chance(0.5) ? 1 : -1;
     const baseAngle = Math.atan2(sideZ * side, sideX * side);
     const angle = baseAngle + rng.range(-0.72, 0.72);
-    const distance = ORDINARY_PROP_TRACK_CLEARANCE + shape.radius + rng.range(4, 54);
+    const distance =
+      ORDINARY_PROP_TRACK_CLEARANCE +
+      shape.radius +
+      (palette.props === 'grandstands' ? rng.range(3, 16) : rng.range(4, 54));
     const x = frame.p.x + Math.cos(angle) * distance;
     const z = frame.p.z + Math.sin(angle) * distance;
 
@@ -277,6 +326,10 @@ export function buildPropLayout(
       y: groundHeightAt(x, z) + shape.scaleY * 0.5,
       z,
       ...shape,
+      angle:
+        palette.props === 'grandstands'
+          ? -Math.atan2(frame.t.z, frame.t.x) + shape.angle
+          : shape.angle,
     };
     if (!clearsOtherProps(candidate, placed, palette.props)) continue;
     placed.push(candidate);

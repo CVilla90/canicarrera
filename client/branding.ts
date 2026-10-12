@@ -3,11 +3,11 @@
  *
  * Keep this deliberately small and boring: changing the public name, credit,
  * or destination later should be a one-file edit rather than a hunt through
- * canvas drawing and renderer code.
+ * canvas drawing and renderer code. Trackside copy is user-configurable and
+ * lives in `client/billboard.ts`; this object owns the outro card only.
  */
 export const VIDEO_ATTRIBUTION = {
-  billboardTitle: 'Rolling Rivals',
   brand: 'CANICARRERA',
   credit: 'Rolling Rivals',
-  url: 'github.com/CVilla90/canicarrera',
+  url: 'canicarrera.replit.app',
 } as const;

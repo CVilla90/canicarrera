@@ -1,18 +1,32 @@
 # Canicarrera — Production Plan
 
-> **Status (2026-08-29): Stage 0 is built and working locally — read
+> **Current checkpoint (2026-10-12):** Active beta.3 feature implementation is
+> complete, including public branches, six worlds and longer races/cinematics.
+> Space warp was removed at the user's request and the outro uses the public app
+> address. Human motion/audio and real-phone acceptance remain open. Deployment
+> is authorized, with no paid Replit Agent use. Target 1 vCPU / 1 GiB and max one
+> machine (smallest supported pairing). See `docs/DEPLOYMENT.md` and the latest
+> `docs/CURRENT_WORK.md`; older estimates below are historical, not current quotes.
+
+> **Status (2026-09-04): Stage 0 is built and working locally — read
 > [`HANDOFF.md`](HANDOFF.md) first.** The proof of concept described below now
 > lives in `legacy/`. Everything in §2 (client-side render + WebCodecs export),
 > §2.1 (pre-sim curation), §3 (determinism) and §4.3 W1–W9 + W11 is implemented
 > and tested. Audio, biome geometry, characters, mobile HUD improvements, and
 > deterministic desert-mine, glacier-ice-cave, and jungle-ruin set-piece slices
-> also exist. The active `feature/attribution-billboards` branch adds pure,
-> deterministic in-scene signs and a simulation-time outro card, verified
-> through a real H.264/AAC browser export.
+> also exist. The current beta .3 worktree adds optional custom billboards,
+> Grand Prix, and four more music profiles; all have passed production-browser
+> MP4 gates on the RTX laptop.
 > **W10 — deploy and smoke-test on a phone/Safari — is not done.** B1 now has
 > decoded real 1080p30/60 exports on the RTX laptop and a forced-SwiftShader
 > measurement; only a real mid-range laptop remains. This document stays as the
 > strategy; it has not been rewritten wholesale to past tense.
+
+> **Scope decision 2026-09-04:** server-side video rendering remains cancelled.
+> Accounts and direct YouTube upload are parked until further notice. Grand Prix
+> and the Arcade, Electronic, Epic Orchestral, and Latin soundtrack profiles are
+> implemented for beta .3; commentary and the client-side WASM encoder remain
+> later, uncommitted engineering options.
 
 *Canica* + *carrera*. Today it is a single-page proof of concept: eight marbles
 tumble down a procedurally generated glass chute, the winner is genuinely random
@@ -105,7 +119,8 @@ instance* for the duration it is handling work, not on what you actually use.
 Provisioning 4 vCPU / 8 GiB "just in case" makes every request ~4× more
 expensive than 1 vCPU / 2 GiB, even for requests that use one core. So:
 
-> **Stage 0 should deploy at 1 vCPU / 2 GiB, max 1–3 machines.**
+> **Current target: 1 vCPU / 1 GiB, max 1 machine; verify the available pairing
+> and price in Publishing.**
 > Save 4 vCPU / 8 GiB for the Stage 1 render worker, which is the only component
 > that can actually saturate it.
 
@@ -177,16 +192,16 @@ download. The server is a static host with a tiny API.
   Firefox desktop from 130; **Firefox Android has no `VideoEncoder`**. Feature-
   detect and degrade (Section 4.3, W7).
 
-### Path B — server-side headless render 🔜 **Stage 1**
+### Path B — server-side headless render 🔴 **cancelled / parked**
 
 Playwright + headless Chromium + SwiftShader renders frames, ffmpeg encodes,
 result lands in Object Storage, client polls for a signed URL.
 
-Slow and ~$0.10–0.30 a video, so it is not the default — but it is the only path
-that works for: browsers without WebCodecs, phones too weak to render, **batch /
-scheduled generation**, and **direct-to-YouTube upload with no user machine in
-the loop**. Build it once Stage 0 ships, behind the same job API from day one so
-the client never learns which path served it.
+Slow and ~$0.10–0.30 a video, so it is not part of the active roadmap. It was
+the proposed path for browsers without WebCodecs, weak phones, batch generation,
+and direct-to-YouTube upload, but those use cases do not justify a per-video
+server bill today. The retained job API is an architectural seam, not a promise
+to build this worker.
 
 ### 2.1 What runs where
 
@@ -417,7 +432,7 @@ Plus: it looks like a product, not a demo.
 | Encode | **WebCodecs + `mp4-muxer`** | hardware H.264, no wasm ffmpeg payload |
 | Server | **Node + Express**, one process, `0.0.0.0:5000` | serves `dist/` + `/api/*` |
 | Storage | none in Stage 0 | Object Storage arrives with Path B |
-| Deploy | Replit Autoscale, **1 vCPU / 2 GiB, max 1–3** | Section 1.3 |
+| Deploy | Replit Autoscale, **1 vCPU / 1 GiB, max 1**, smallest supported pairing | docs/DEPLOYMENT.md |
 
 ⚠️ The three.js upgrade is a real (small) migration, not a version bump: r128's
 `renderer.outputEncoding` / `THREE.sRGBEncoding` were removed in favour of
@@ -458,10 +473,11 @@ tech demo.**
 
 ### 4.5 Replit deployment checklist
 
-- [ ] `.replit`: run command starts the built Node server, not Vite dev
-- [ ] Build step produces `dist/`; server serves it statically
-- [ ] Listen on `0.0.0.0:5000`
-- [ ] Autoscale, **1 vCPU / 2 GiB**, max machines 1–3
+- [x] `.replit` deployment run command starts the built Node server, not Vite dev
+- [x] Build step produces `dist/`; server serves it statically
+- [x] Listen on `0.0.0.0:5000` (PORT override used for local QA)
+- [ ] Verify actual Publishing settings: Autoscale, **1 vCPU / 1 GiB**, max 1
+      (or smallest supported CPU/RAM pairing); `.replit` comments are not settings
 - [ ] No secrets in the repo — `.env.example` placeholders only, real values in the Secrets panel
 - [ ] Confirm the machine-power slider stops match Section 1.2
 - [ ] Smoke test after cold start (scale-to-zero means first hit is slow)
@@ -593,6 +609,13 @@ never alter who wins.
 > The two new 1080p30 production-UI exports decoded cleanly and peaked below
 > full scale. Human phone/headphone listening remains the tuning gate.
 
+> ✅ **Beta .3 expansion implemented 2026-09-04.** Arcade, Electronic, Epic
+> Orchestral, and Latin Rhythms now join those three profiles. Their score
+> determinism, timing, bounds, distinct arrangements, and signature procedural
+> voices are covered in Node. All four passed 1080p30 production-browser AAC
+> export, complete FFmpeg decode, and level checks; subjective device listening
+> remains before release.
+
 Each deterministic profile owns tempo
 range, scale/harmony, instrumentation and voice recipes, drum vocabulary, phrase
 shape, and event accents, while the shared score contract still owns exact
@@ -644,7 +667,7 @@ output is meant to be uploaded, that is a product failure, not a legal footnote.
 Commission or generate the loops; DnB is loop-based enough that procedural
 Web Audio sequencing is genuinely tractable, and it is deterministic for free.
 
-All three layers ship muted-capable and remembered: autoplay policies block audio
+All audio layers ship muted-capable and remembered: autoplay policies block audio
 before a user gesture, so the live view must never assume it can make noise.
 
 ### Stage 2 — User control
@@ -688,7 +711,7 @@ the pre-sim metrics from §2.1 are the **inputs**, the user's reaction is the
 #### 3.1 Worlds: biome ≠ palette
 
 The current `Palette` definition now drives two complete renderer families:
-six orbit worlds and three surface biomes with terrain, props, weather, cast,
+six orbit worlds and four surface biomes with terrain, props, weather, cast,
 lighting, and open channels. Longer term, biome still deserves its own spec axis
 rather than remaining bundled into `palette` (palette then becomes one property
 *of* a biome).
@@ -820,6 +843,12 @@ single-curve assumptions have been enumerated and deliberately replaced.
 
 #### 3.3 Billboards
 
+> 🚧 **Beta .3 work started 2026-09-03.** Trackside signs are now optional and
+> off by default. Manual setup can provide a 32-character message and choose the
+> frame, board, and font colors. Presentation data stays outside `RaceSpec` and
+> survives preview, export, context restoration, and shared links without
+> touching simulation determinism. The automatic outro attribution remains.
+
 > ✅ **Attribution slice shipped 2026-08-29.** Two or three deterministic signs
 > are selected from safe segment landmarks after set pieces and before ordinary
 > props/spectators. A camera-attached scene card fades in from simulation time
@@ -849,10 +878,12 @@ inside videos users upload has disclosure obligations that land on **them**, not
 us. Sponsored or branded *races* are a cleaner product than sold billboard
 inventory. Worth keeping in mind before building an ad server.
 
-### Stage 4 — Distribution
-- Accounts (Google OAuth), race history, public gallery.
-- **YouTube upload** via OAuth + Data API v3 resumable upload, with auto-generated
-  title/description/tags. This *requires* Path B — the server must own the file.
+### Stage 4 — Distribution *(accounts/upload parked until further notice)*
+- ~~Accounts (Google OAuth), race history, public gallery.~~ Parked by product
+  decision on 2026-09-04.
+- ~~YouTube upload via OAuth + Data API v3 resumable upload.~~ Parked with
+  server-side rendering; the cancelled Path B would have required the server to
+  own every uploaded file.
 - Shorts format (9:16, ≤60s) as a first-class output, since that is where marble
   racing actually lives.
 

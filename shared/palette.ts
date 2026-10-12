@@ -43,10 +43,10 @@ export type CharacterKind =
 export type WorldKind = 'orbit' | 'surface';
 
 /** Instanced scenery scattered around a surface world. */
-export type PropKind = 'none' | 'trees' | 'dunes' | 'shards';
+export type PropKind = 'none' | 'trees' | 'dunes' | 'shards' | 'grandstands' | 'basalt';
 
 /** What drifts through the air. Always cosmetic, always its own RNG stream. */
-export type MoteKind = 'none' | 'snow' | 'sand' | 'spores';
+export type MoteKind = 'none' | 'snow' | 'sand' | 'spores' | 'confetti' | 'ash';
 
 /**
  * How the running surface is drawn.
@@ -60,7 +60,7 @@ export type MoteKind = 'none' | 'snow' | 'sand' | 'spores';
  * with an angular position in the barrel; it has no concept of a ceiling and
  * cannot tell the difference. Same seed, same race, either way.
  */
-export type TrackStyle = 'tube' | 'channel';
+export type TrackStyle = 'tube' | 'channel' | 'road';
 
 export interface Palette {
   name: PaletteName;
@@ -212,6 +212,14 @@ const SURFACE = {
 } as const satisfies Partial<Palette>;
 
 export const PALETTES: Record<PaletteName, Palette> = {
+  space: {
+    ...ORBIT, name: 'space', label: 'Space', background: 0x030510,
+    fogNear: 550, fogFar: 1800, glass: 0x7aa9d1, glassOpacity: .095,
+    wire: 0x729ab5, ringA: 0x52ddeb, ringB: 0xb490ff, finish: 0xffdf7b,
+    star: 0xcbdfff, starCount: 1800, marbleSat: .88, marbleLight: .55,
+    keyLight: 0xeaf2ff, fillLight: 0x7890cd, groundLight: 0x152342,
+    exposure: .94, characterCount: 0,
+  },
   neon: {
     ...ORBIT,
     name: 'neon',
@@ -276,12 +284,31 @@ export const PALETTES: Record<PaletteName, Palette> = {
     groundLight: 0x101c28,
   },
   magma: {
-    ...ORBIT,
+    ...SURFACE,
     name: 'magma',
     label: 'Magma',
-    background: 0x120306,
-    fogNear: 40,
-    fogFar: 150,
+    background: 0x684c46,
+    skyHigh: 0x201c2c,
+    fogNear: 95,
+    fogFar: 440,
+    trackColor: 0x6c6462,
+    kerbs: false,
+    kerbA: 0x28252b,
+    kerbB: 0xe0a349,
+    ground: 0x3b2524,
+    groundRelief: 3,
+    props: 'basalt',
+    propColor: 0x3a3338,
+    propCount: 60,
+    motes: 'ash',
+    moteColor: 0xc4b6ae,
+    moteCount: 280,
+    characters: ['robot'],
+    characterCount: 4,
+    exposure: .72,
+    keyIntensity: 1.9,
+    hemiIntensity: .52,
+    ambientIntensity: .12,
     glass: 0xffb0a0,
     glassOpacity: 0.15,
     wire: 0xa03828,
@@ -289,11 +316,11 @@ export const PALETTES: Record<PaletteName, Palette> = {
     ringB: 0xffd23d,
     finish: 0xfff0a0,
     star: 0xff9a72,
-    starCount: 900,
+    starCount: 0,
     marbleSat: 0.85,
     marbleLight: 0.55,
     keyLight: 0xffe0c8,
-    fillLight: 0xff7a4a,
+    fillLight: 0xc6b9bc,
     groundLight: 0x1e0604,
   },
   bruma: {
@@ -353,7 +380,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
   jungla: {
     ...SURFACE,
     name: 'jungla',
-    trackColor: 0x5f7a63,
+    trackColor: 0xb8824f,
+    kerbs: false,
     label: 'Jungla',
     // The SKY IS BLUE, even in a jungle. The first attempt made sky, fog and
     // terrain all green, and since fog and sky cover most of the frame the
@@ -382,7 +410,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     // marbles staying tellable apart is a functional requirement.
     fillLight: 0xb4cdb8,
     groundLight: 0x2c4a30,
-    ground: 0x24491f,
+    ground: 0x426c36,
     groundRelief: 7,
     props: 'trees',
     propColor: 0x1b3a22,
@@ -397,6 +425,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
 
   desierto: {
     ...SURFACE,
+    trackStyle: 'road',
+    kerbs: false,
     name: 'desierto',
     trackColor: 0xa8845a,
     label: 'Desierto',
@@ -460,9 +490,54 @@ export const PALETTES: Record<PaletteName, Palette> = {
     moteCount: 600,
     characters: ['pinguino', 'foca'],
   },
+
+  grandprix: {
+    ...SURFACE,
+    trackStyle: 'road',
+    name: 'grandprix',
+    label: 'Grand Prix',
+    trackColor: 0x34383d,
+    exposure: .78,
+    keyIntensity: 2.1,
+    hemiIntensity: .65,
+    ambientIntensity: .08,
+    rimIntensity: .24,
+    background: 0xbdd6e4,
+    skyHigh: 0x5795ca,
+    fogNear: 130,
+    fogFar: 560,
+    glass: 0xd8e4ec,
+    glassOpacity: 0.1,
+    wire: 0x20252b,
+    ringA: 0xe1262f,
+    ringB: 0xf4f4f0,
+    finish: 0xffd43b,
+    star: 0xffffff,
+    marbleSat: 0.88,
+    marbleLight: 0.55,
+    keyLight: 0xfff4dd,
+    fillLight: 0xc6d5e0,
+    groundLight: 0x58634f,
+    ground: 0x63784a,
+    // A purpose-built circuit sits on graded land. The terrain contract still
+    // lowers it beneath descending track sections, but adds no decorative hills.
+    groundRelief: 0,
+    props: 'grandstands',
+    propColor: 0x26313b,
+    propCount: 32,
+    motes: 'none',
+    moteColor: 0xffd43b,
+    moteCount: 0,
+    // Dedicated GP personnel/stands live in the reserved venue kit.
+    characters: [],
+  },
 };
 
-export const PALETTE_NAMES = Object.keys(PALETTES) as PaletteName[];
+/** Frozen g3/g4 world roll. Never change its order or length. */
+export const PALETTE_NAMES: readonly PaletteName[] = ['neon','citrico','hielo','magma','bruma','arcade','jungla','desierto','glaciar','grandprix'];
+/** Public worlds for new generation. Historic orbital IDs remain replay aliases. */
+export const PUBLIC_WORLD_NAMES: readonly PaletteName[] = ['space','jungla','desierto','glaciar','magma','grandprix'];
+export const ALL_WORLD_NAMES = Object.keys(PALETTES) as PaletteName[];
 
 /**
  * Marble names. Short on purpose: they have to fit a narrow timing tower and be
@@ -488,7 +563,3 @@ export function hslToHex(h: number, s: number, l: number): string {
       .padStart(2, '0');
   return `#${to255(f(0))}${to255(f(8))}${to255(f(4))}`;
 }
-
-
-
-

@@ -11,6 +11,8 @@ import { COSMETIC, stream } from '@shared/rng.ts';
 import type { Track } from '@shared/track.ts';
 import type { TrackFrame } from '@shared/curve.ts';
 import type { PropExclusionZone } from './WorldLayout.ts';
+import type { GroundHeightAt } from './WorldLayout.ts';
+import { buildTunnelMountainLayout } from './TunnelMountainLayout.ts';
 
 export const MINE_TUNNEL_PREFERRED_LENGTH = 30;
 export const MINE_TUNNEL_MIN_LENGTH = 14;
@@ -404,6 +406,7 @@ function chooseCandidate(
   seed: string,
   profile: TunnelProfile,
   streamLabel: string,
+  heightAt?: GroundHeightAt,
 ): { chosen: Candidate; rng: ReturnType<typeof stream> } | null {
   const finishLimit = track.finishS - profile.finishBuffer;
   const rng = stream(seed, streamLabel);
@@ -419,7 +422,8 @@ function chooseCandidate(
       for (let start = first; start <= last + 1e-9; start += MINE_CANDIDATE_STEP) starts.add(start);
       for (const startS of starts) {
         const candidate = evaluateCandidate(track, startS, startS + tunnelLength, profile);
-        if (candidate) candidates.push(candidate);
+        if (candidate && (!heightAt || buildTunnelMountainLayout(track,
+          {...candidate, interiorRadius: profile.interiorRadius}, heightAt))) candidates.push(candidate);
       }
     }
     // Prefer a real, longer set piece. Only fall back when the course
@@ -474,8 +478,9 @@ function buildInteriorFrames(track: Track, chosen: Candidate, spacing: number): 
 export function buildDesertMineTunnelLayout(
   track: Track,
   seed: string,
+  heightAt?: GroundHeightAt,
 ): DesertMineTunnelLayout | null {
-  const selection = chooseCandidate(track, seed, MINE_PROFILE, COSMETIC.setPieces);
+  const selection = chooseCandidate(track, seed, MINE_PROFILE, COSMETIC.setPieces, heightAt);
   if (!selection) return null;
   const { chosen, rng } = selection;
   const supports = buildInteriorFrames(track, chosen, 4);
@@ -519,12 +524,14 @@ export function buildDesertMineTunnelLayout(
 export function buildGlacierIceCaveLayout(
   track: Track,
   seed: string,
+  heightAt?: GroundHeightAt,
 ): GlacierIceCaveLayout | null {
   const selection = chooseCandidate(
     track,
     seed,
     ICE_CAVE_PROFILE,
     `${COSMETIC.setPieces}:glacier`,
+    heightAt,
   );
   if (!selection) return null;
   const { chosen, rng } = selection;

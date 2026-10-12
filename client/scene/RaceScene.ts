@@ -10,7 +10,6 @@
  * the only difference is where dt comes from.
  */
 import {
-  AdditiveBlending,
   AmbientLight,
   BufferAttribute,
   BufferGeometry,
@@ -23,23 +22,24 @@ import {
   Group,
   HemisphereLight,
   InstancedMesh,
+  Line,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
-  MeshPhysicalMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   Points,
   PointsMaterial,
   Quaternion,
   Scene,
-  SphereGeometry,
   TorusGeometry,
   TubeGeometry,
   Vector3,
   WebGLRenderer,
   ACESFilmicToneMapping,
   SRGBColorSpace,
+  Texture,
+  PCFSoftShadowMap,
   type Material,
   type WebGLRenderTarget,
 } from 'three';
@@ -47,18 +47,38 @@ import {
 /** Torus geometry points along +Z, so this is the axis every ring is aimed from. */
 const FORWARD = new Vector3(0, 0, 1);
 
-import { RaceSim, COUNTDOWN, type RacePhase } from '@shared/sim.ts';
+import { createRaceSim, RaceSim, type RacePhase } from '@shared/sim.ts';
+import { GraphRaceSim } from '@shared/graphSim.ts';
+import { createSimulation, isGraphRace, type PublicRaceSpec, type PublicGraphRaceSpec } from '@shared/publicRace.ts';
+import { observeGraphRace, type GraphBattleGap } from '@shared/graphObservation.ts';
+import type { TrackGraph } from '@shared/trackGraph.ts';
 import { buildTrack, type Track } from '@shared/track.ts';
-import { PHYSICS, type RaceSpec } from '@shared/spec.ts';
+import { PHYSICS } from '@shared/spec.ts';
 import { PALETTES, hslToHex, type Palette } from '@shared/palette.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
 import { clamp } from '@shared/vec3.ts';
 import { SharedCurve } from './SharedCurve.ts';
+import { buildGrandPrixRoad, buildGrandPrixVenue } from './GrandPrixWorld.ts';
+import { buildGrandPrixLayout } from './GrandPrixLayout.ts';
+import { buildRailwayRoad } from './RailwayWorld.ts';
+import { buildLogTrack } from './LogTrackWorld.ts';
+import { buildTrackFurniture as buildFurniture } from './TrackFurniture.ts';
+import { rockTrackMaterial } from './RockTrackWorld.ts';
+import { buildGraphRoad } from './GraphTrackPresentation.ts';
+import { buildGraphWorld } from './GraphWorld.ts';
+import { GraphPresentationTimeline, graphPresentationSample, type GraphPresentationSample } from './GraphPresentationTimeline.ts';
+import { PresentationTimeline, presentationSample, type PresentationSample } from './PresentationTimeline.ts';
+import { buildCameraPlan, shutterTimes } from './CameraDirector.ts';
+import { sceneShotValidator } from './VisibilityLayout.ts';
+import { MarbleSet } from './Marbles.ts';
 import { buildWorld, buildChannelGeometry, buildKerbs, updateMotes, type WorldParts } from './World.ts';
 import { buildCharacters, updateCharacters, type CharacterCast } from './Characters.ts';
 import { buildAttribution, type AttributionParts } from './Attribution.ts';
+import { buildBroadcastOverlay, type BroadcastOverlay } from './BroadcastOverlay.ts';
+import { STRINGS, type Lang } from '../i18n.ts';
 import { PostFX } from '../render/PostFX.ts';
 import { buildEnvironment } from '../render/environment.ts';
+import type { BillboardConfig } from '../billboard.ts';
 import { presetById, DEFAULT_PRESET_ID, needsPostFX, type RenderPreset } from '../render/presets.ts';
 import { affordableSupersample, canAffordPostFX, deviceProfile } from '../render/device.ts';
 
@@ -87,7 +107,8 @@ export interface SceneSnapshot {
   /** Name of the track section the leader is in, for the HUD. */
   section: string | null;
   /** Gap in metres between first and second. */
-  battleGap: number;
+  battleGap: number | null;
+  graphGap?: GraphBattleGap;
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -106,9 +127,10 @@ export class RaceScene {
   readonly scene = new Scene();
   readonly camera: PerspectiveCamera;
 
-  sim: RaceSim | null = null;
+  sim: RaceSim | GraphRaceSim | null = null;
   track: Track | null = null;
-  spec: RaceSpec | null = null;
+  graph: TrackGraph | null = null;
+  spec: PublicRaceSpec | null = null;
 
   /**
    * Pushed to the HUD, at most 10 times a second, from inside the frame loop.
@@ -135,25 +157,28 @@ export class RaceScene {
 
   private trackGroup: Group | null = null;
   private marbleMeshes: Mesh[] = [];
-  private lastSpin: number[] = [];
+  private marbles: MarbleSet | null = null;
+  timeline: PresentationTimeline | GraphPresentationTimeline | null = null;
+  presentationBuildMs = 0;
+  cameraPlanBuildMs = 0;
+  private visualSample: PresentationSample | null = null;
+  private graphSample: GraphPresentationSample | null = null;
   private starField: Points | null = null;
   private world: WorldParts | null = null;
+  private grandPrix: ReturnType<typeof buildGrandPrixVenue> | null = null;
   private cast: CharacterCast | null = null;
   private attribution: AttributionParts | null = null;
-  private confetti: { points: Points; vel: Vector3[]; life: number } | null = null;
-  private confettiFired = false;
-
-  private readonly camTarget = new Vector3();
-  private readonly camLook = new Vector3();
-  private orbitAngle = 0;
+  private broadcast: BroadcastOverlay | null = null;
+  private broadcastPreview = false;
+  private broadcastLanguage: Lang = 'es';
+  private billboard: BillboardConfig | null = null;
+  private confetti: { points: Points; vel: Vector3[]; initial: Float32Array } | null = null;
   private accumulator = 0;
   private rafId = 0;
   private running = false;
   private lastFrameTime = 0;
 
   private readonly tmpVec = new Vector3();
-  private readonly marbleGeo = new SphereGeometry(PHYSICS.marbleRadius, 24, 16);
-  private readonly capGeo = new SphereGeometry(0.085, 10, 8);
 
   // ------------------------------------------------------------ quality
 
@@ -202,6 +227,8 @@ export class RaceScene {
     this.renderer.outputColorSpace = SRGBColorSpace;
     this.renderer.toneMapping = ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = DEFAULT_EXPOSURE;
+    this.renderer.shadowMap.type=PCFSoftShadowMap;
+    this.renderer.shadowMap.autoUpdate=false;
 
     // Probed once, at construction. Everything above Ligero needs to render
     // into a half-float target, and on a GPU that cannot, the presets are not
@@ -236,11 +263,12 @@ export class RaceScene {
     // from its spec is both the simplest and the only correct response — and it
     // is cheap precisely because a race IS its spec.
     const spec = this.spec;
+    const billboard = this.billboard;
     this.postFX?.dispose();
     this.postFX = null;
     if (spec) {
       try {
-        this.load(spec);
+        this.load(spec, { billboard });
       } catch {
         // Nothing more to try. The UI still has its own message up.
       }
@@ -262,6 +290,11 @@ export class RaceScene {
     return this.preset;
   }
 
+  /** Bounded cost class; unrelated worlds cannot reuse a stale GP measurement. */
+  get workloadKey(): string {
+    return [this.spec?.version,this.spec?.palette,this.spec?.archetype,Math.ceil((this.track?.total??this.graph?.finishProgress??0)/150),this.billboard?1:0].join(':');
+  }
+
   /**
    * Swaps the visual preset. Safe at any time, including mid-race — it rebuilds
    * materials and buffers but never touches `sim`, so the race carries on from
@@ -275,6 +308,8 @@ export class RaceScene {
 
     this.syncEnvironment();
     this.syncMarbleMaterials();
+    this.syncGrandPrixShadows();
+    this.world?.setPreset?.(effective.id);
     this.syncPostFX();
     if (this.tubeMaterial) {
       this.tubeMaterial.envMapIntensity = effective.env ? this.tubeEnvBase : 0;
@@ -295,6 +330,7 @@ export class RaceScene {
   endExportRender(): void {
     this.exporting = false;
     this.subFrames = 1;
+    if (this.broadcast && !this.broadcastPreview) this.broadcast.group.visible = false;
     this.syncPostFX();
   }
 
@@ -361,55 +397,31 @@ export class RaceScene {
    * near-mirror base, which is what makes a sphere read as polished glass
    * rather than as a coloured ball.
    */
-  private makeMarbleMaterial(color: Color): Material {
-    if (this.preset.glossyMarbles) {
-      return new MeshPhysicalMaterial({
-        color,
-        metalness: 0.05,
-        roughness: 0.09,
-        clearcoat: 1,
-        clearcoatRoughness: 0.05,
-        envMapIntensity: 1.5,
-        emissive: color.clone().multiplyScalar(0.14),
-      });
-    }
-    return new MeshStandardMaterial({
-      color,
-      metalness: 0.35,
-      roughness: 0.18,
-      envMapIntensity: this.preset.env ? 1.2 : 0,
-      emissive: color.clone().multiplyScalar(0.28),
-    });
-  }
-
   private syncMarbleMaterials(): void {
-    if (!this.spec) return;
-    this.marbleMeshes.forEach((mesh, index) => {
-      const marble = this.spec!.marbles[index];
-      if (!marble) return;
-      const previous = mesh.material as Material;
-      mesh.material = this.makeMarbleMaterial(
-        new Color(hslToHex(marble.hue, marble.sat, marble.light)),
-      );
-      previous.dispose();
-    });
+    this.marbles?.setPreset(this.preset);
   }
 
   // -------------------------------------------------------------- lifecycle
 
   /** Swaps in a new race. Safe to call repeatedly; disposes the previous one. */
-  load(spec: RaceSpec): void {
+  load(spec: PublicRaceSpec, options: { billboard?: BillboardConfig | null } = {}): void {
     this.disposeRace();
     this.spec = spec;
+    this.billboard = options.billboard ?? null;
+    if (isGraphRace(spec)) { this.loadGraph(spec); return; }
     this.track = buildTrack(spec.track);
-    this.sim = new RaceSim(spec, this.track);
+    this.sim = createRaceSim(spec, this.track);
+    const presentationStarted = performance.now();
+    this.timeline = new PresentationTimeline(spec, this.track);
+    this.presentationBuildMs = performance.now() - presentationStarted;
+    this.visualSample = presentationSample(spec.marbles.length);
     this.accumulator = 0;
-    this.orbitAngle = 0;
-    this.confettiFired = false;
 
     const palette = PALETTES[spec.palette];
     this.scene.background = new Color(palette.background);
     this.scene.fog = new Fog(palette.background, palette.fogNear, palette.fogFar);
+    this.camera.far = palette.kind === 'orbit' ? 6000 : 900;
+    this.camera.updateProjectionMatrix();
     // Set BEFORE syncPostFX below, which copies it into the composite pass.
     this.renderer.toneMappingExposure = palette.exposure;
 
@@ -417,43 +429,113 @@ export class RaceScene {
     // Before the meshes: the environment map is what their materials sample,
     // and building it first means no frame is ever drawn with it missing.
     this.syncEnvironment();
-    this.world = buildWorld(palette, this.track, spec.seed);
+    const grandPrixLayout=spec.palette==='grandprix'?buildGrandPrixLayout(this.track,spec):undefined;
+    this.world = buildWorld(palette, this.track, spec.seed, {
+      billboards: this.billboard !== null,
+      grandPrix:grandPrixLayout,
+      preset:this.preset.id,
+    });
     this.scene.add(this.world.group);
     this.attribution = buildAttribution(
       this.world.attribution,
       this.renderer.capabilities.getMaxAnisotropy(),
+      this.billboard,
     );
     this.scene.add(this.attribution.billboards);
     this.camera.add(this.attribution.endCard);
     this.attribution.resize(this.camera.aspect);
+    this.broadcast = buildBroadcastOverlay(spec);
+    this.broadcast.setLanguage(this.broadcastLanguage);
+    this.camera.add(this.broadcast.group);
+    this.broadcast.resize(this.camera.aspect, this.camera.fov);
     // Keyed on the race seed, so the same link puts the same penguin on the
     // same rock — and on a cosmetic stream, so adding one cannot move a marble.
+    if(grandPrixLayout) {
+      this.grandPrix=buildGrandPrixVenue(this.track,spec,grandPrixLayout);
+      this.scene.add(this.grandPrix.group);
+    } else {
     this.cast = buildCharacters(palette, this.track, spec.seed, {
       exclusions: [
         ...(this.world.setPiece ? [this.world.setPiece.spectatorExclusion] : []),
+        ...(this.world.water ? [this.world.water.arcExclusion] : []),
         ...this.world.attribution.spectatorExclusions,
       ],
     });
     this.scene.add(this.cast.group);
+    }
     this.buildStars();
     this.buildTrackMesh();
     this.buildMarbles();
+    const roots = [this.world.group, this.trackGroup!, this.attribution.billboards];
+    if (this.grandPrix) roots.push(this.grandPrix.group);
+    if (this.cast) roots.push(this.cast.group);
+    const planStarted = performance.now();
+    this.timeline.plan = buildCameraPlan(this.timeline, sceneShotValidator(this.timeline, roots,
+      this.world.setPiece ? [this.world.setPiece.spectatorExclusion] : []), this.world.water);
+    this.cameraPlanBuildMs = performance.now() - planStarted;
     this.syncPostFX();
-    this.resetCamera();
     this.updateVisuals(0);
   }
 
   /** Rewinds to the grid without rebuilding geometry — used before an export. */
+  private loadGraph(spec:PublicGraphRaceSpec):void {
+    this.sim=createSimulation(spec);
+    const started=performance.now(),timeline=new GraphPresentationTimeline(spec);
+    this.timeline=timeline;this.graph=timeline.graph;this.graphSample=graphPresentationSample(spec);
+    this.presentationBuildMs=performance.now()-started;this.cameraPlanBuildMs=0;this.accumulator=0;
+    const palette=PALETTES[spec.palette];this.scene.background=new Color(palette.background);
+    this.scene.fog=new Fog(palette.background,palette.fogNear,palette.fogFar);
+    this.camera.far=palette.kind==='orbit'?6000:900;this.camera.updateProjectionMatrix();
+    this.renderer.toneMappingExposure=palette.exposure;this.buildLights();this.syncEnvironment();
+    this.world=buildGraphWorld(this.graph,palette,spec.seed,this.preset.id,this.billboard!==null);
+    this.scene.add(this.world.group);
+    this.attribution=buildAttribution(this.world.attribution,this.renderer.capabilities.getMaxAnisotropy(),this.billboard);
+    this.scene.add(this.attribution.billboards);this.camera.add(this.attribution.endCard);this.attribution.resize(this.camera.aspect);
+    this.broadcast=buildBroadcastOverlay(spec);this.broadcast.setLanguage(this.broadcastLanguage);this.camera.add(this.broadcast.group);
+    const road=buildGraphRoad(this.graph,palette);this.trackGroup=road.group;
+    for(const [name,edge,s,color] of [
+      ['graph-grid',this.graph.approach,3,palette.ringA],
+      ['graph-finish',this.graph.exit,this.graph.finishLocalS,palette.finish],
+    ] as const) {
+      const f=edge.table.frameAt(s),arch=new Mesh(new TorusGeometry(this.graph.spec.halfWidth+.5,.1,8,48),new MeshBasicMaterial({color}));
+      arch.name=name;arch.position.set(f.p.x-f.d.x*.45,f.p.y-f.d.y*.45,f.p.z-f.d.z*.45);
+      arch.quaternion.setFromUnitVectors(FORWARD,new Vector3(f.t.x,f.t.y,f.t.z));road.group.add(arch);
+    }
+    this.scene.add(road.group);this.marbles=new MarbleSet(spec,this.preset,'road');this.marbleMeshes=this.marbles.meshes;
+    this.scene.add(this.marbles.group);this.syncPostFX();this.updateVisuals(0);
+  }
+
+  private updateGraphVisuals(time:number):void {
+    if(!(this.timeline instanceof GraphPresentationTimeline)||!(this.sim instanceof GraphRaceSim)||!this.graphSample||!this.graph)return;
+    const sample=this.timeline.sample(time,this.camera.aspect,this.graphSample);
+    sample.marbles.forEach((pose,row)=>{this.marbleMeshes[row].position.copy(pose.position);this.marbleMeshes[row].quaternion.copy(pose.quaternion);});
+    this.marbles?.updateGraphContacts(sample.marbles,this.graph);
+    this.camera.position.copy(sample.camera.position);this.camera.quaternion.copy(sample.camera.quaternion);
+    if(this.camera.fov!==sample.fov){this.camera.fov=sample.fov;this.camera.updateProjectionMatrix();}
+    const observation=observeGraphRace(this.sim),gap=observation.battleGap;
+    const caption=gap.kind==='split'?STRINGS[this.broadcastLanguage]['hud.splitGap']:gap.kind==='metres'?`${STRINGS[this.broadcastLanguage]['hud.gap']} ${gap.metres.toFixed(1)} m`:undefined;
+    this.broadcast?.resize(this.camera.aspect,this.camera.fov);this.broadcast?.update(sample.time,sample,this.timeline,this.broadcastPreview||this.exporting,caption);
+    if(this.world?.motes)updateMotes(this.world.motes,sample.time,this.camera.position);
+    this.world?.updateForest?.(sample.time);this.world?.updateVolcanoes?.(sample.time);
+    this.world?.updateSpace?.(sample.time,this.camera.position);
+    this.attribution?.update(sample.time,this.sim.endTime,this.sim.phase==='finished');this.updateConfetti(sample.time);
+    if(this.onSnapshot&&performance.now()-this.lastSnapshotAt>=100){this.lastSnapshotAt=performance.now();this.onSnapshot(this.graphSnapshot(this.sim));}
+  }
+
+  private graphSnapshot(sim:GraphRaceSim):SceneSnapshot {
+    const observation=observeGraphRace(sim),traits=new Map(this.spec!.marbles.map(m=>[m.id,m]));
+    const rows=observation.standings.map(m=>{const trait=traits.get(m.id)!;return {id:m.id,name:trait.name,color:hslToHex(trait.hue,trait.sat,trait.light),
+      progress:m.progress,speed:m.speed,finished:m.finished,finishTime:m.finishTime,place:m.place};});
+    return {phase:sim.phase,raceTime:sim.raceTime,countdownLeft:sim.countdownLeft,standings:rows,leaderId:observation.leaderId,leaderColor:rows[0].color,
+      section:STRINGS[this.broadcastLanguage][`hud.graph.${observation.section}`],battleGap:observation.battleGap.kind==='metres'?observation.battleGap.metres:null,graphGap:observation.battleGap};
+  }
+
   restart(): void {
-    if (!this.spec || !this.track) return;
-    this.sim = new RaceSim(this.spec, this.track);
+    if (!this.spec) return;
+    this.sim = createSimulation(this.spec);
     this.accumulator = 0;
-    this.orbitAngle = 0;
-    this.confettiFired = false;
     this.clearConfetti();
-    this.lastSpin = this.spec.marbles.map(() => 0);
     for (const mesh of this.marbleMeshes) mesh.rotation.set(0, 0, 0);
-    this.resetCamera();
     this.updateVisuals(0);
   }
 
@@ -503,6 +585,7 @@ export class RaceScene {
     this.camera.aspect = width / height;
     this.camera.updateProjectionMatrix();
     this.attribution?.resize(this.camera.aspect);
+    this.broadcast?.resize(this.camera.aspect, this.camera.fov);
     // PostFX buffers are sized in device pixels, matching the drawing buffer
     // rather than the CSS box — otherwise a HiDPI screen renders the effects at
     // half resolution and the composite blurs the whole frame.
@@ -514,6 +597,16 @@ export class RaceScene {
 
   setPixelRatio(ratio: number): void {
     this.renderer.setPixelRatio(ratio);
+  }
+
+  setBroadcastPreview(enabled: boolean): void {
+    this.broadcastPreview = enabled;
+    if (!enabled && !this.exporting && this.broadcast) this.broadcast.group.visible = false;
+  }
+
+  setBroadcastLanguage(lang: Lang): void {
+    this.broadcastLanguage = lang;
+    this.broadcast?.setLanguage(lang);
   }
 
   draw(): void {
@@ -547,13 +640,24 @@ export class RaceScene {
    * Offline advance for export: no clock anywhere. Frame n renders exactly
    * n / fps seconds of race, which is what makes the video's timing correct.
    */
+  /** Recreate only the lightweight HUD sim on backward seeks, never its RNG state. */
+  private seekSimulation(time: number): void {
+    const target = clamp(time, 0, this.timeline!.summary.videoDuration);
+    if (target < this.sim!.time - PHYSICS.dt) this.sim = createSimulation(this.spec!);
+    this.sim!.advanceTo(target);
+  }
+
+  samplePresentation(time: number, aspect = this.camera.aspect): PresentationSample | GraphPresentationSample | null {
+    return this.timeline?.sample(time, aspect) ?? null;
+  }
+
   renderFrameAt(time: number, frameDt: number): void {
     if (!this.sim) return;
 
     const samples = this.subFrames;
     if (samples <= 1 || !this.postFX) {
-      this.sim.advanceTo(time);
-      this.updateVisuals(frameDt);
+      this.seekSimulation(time);
+      this.updateVisuals(frameDt, time);
       this.draw();
       return;
     }
@@ -563,14 +667,14 @@ export class RaceScene {
     // velocity-buffer approximation, so it blurs the spinning caps and the
     // confetti correctly without any of them knowing about it.
     //
-    // Sub-frame times only ever move forward, which is what `advanceTo`
-    // requires — and the camera's exponential smoothing composes exactly under
-    // subdivision, so a 4-sample frame lands the camera in the same place a
-    // 1-sample frame would.
+    // Each shutter sample reads the canonical trace; no per-draw integration.
     const weight = 1 / samples;
+    const times = this.timeline instanceof GraphPresentationTimeline ? this.timeline.shutterTimes(time,frameDt,samples) : this.timeline?.plan ? shutterTimes(this.timeline.plan, time, frameDt, samples)
+      : Array.from({length:samples}, (_, i) => time + i * frameDt / samples);
     for (let i = 0; i < samples; i++) {
-      this.sim.advanceTo(time + (i * frameDt) / samples);
-      this.updateVisuals(frameDt / samples);
+      const sampleTime = times[i];
+      this.seekSimulation(sampleTime);
+      this.updateVisuals(frameDt / samples, sampleTime);
       this.postFX.renderSubFrame(this.scene, this.camera, weight);
     }
     this.postFX.resolve();
@@ -589,6 +693,18 @@ export class RaceScene {
     group.add(new HemisphereLight(palette.fillLight, palette.groundLight, palette.hemiIntensity));
     const key = new DirectionalLight(palette.keyLight, palette.keyIntensity);
     key.position.set(30, 60, 20);
+    key.name='world-key-light';
+    if(this.spec!.palette==='grandprix'&&this.spec!.archetype==='circuito') {
+      const points=this.track!.controlPoints;
+      const min=(axis:'x'|'y'|'z')=>Math.min(...points.map(p=>p[axis]));
+      const max=(axis:'x'|'y'|'z')=>Math.max(...points.map(p=>p[axis]));
+      const centre=new Vector3((min('x')+max('x'))/2,(min('y')+max('y'))/2,(min('z')+max('z'))/2);
+      const radius=Math.hypot(max('x')-min('x'),max('z')-min('z'))/2+14;
+      key.position.copy(centre).add(new Vector3(40,70,30));key.target.position.copy(centre);group.add(key.target);
+      Object.assign(key.shadow.camera,{left:-radius,right:radius,top:radius,bottom:-radius,near:1,far:180});
+      key.shadow.camera.updateProjectionMatrix();key.shadow.mapSize.set(2048,2048);
+      key.shadow.normalBias=.045;key.shadow.bias=-.0002;key.shadow.autoUpdate=false;
+    }
     group.add(key);
     const rim = new DirectionalLight(palette.fillLight, palette.rimIntensity);
     rim.position.set(-40, 20, -30);
@@ -596,6 +712,16 @@ export class RaceScene {
     group.add(new AmbientLight(palette.fillLight, palette.ambientIntensity));
     this.scene.add(group);
     this.lightGroup = group;
+    this.syncGrandPrixShadows();
+  }
+
+  /** Bake static venue shadows once; moving racers use the shared contact shadows. */
+  private syncGrandPrixShadows():void {
+    const key=this.lightGroup?.getObjectByName('world-key-light') as DirectionalLight|undefined;
+    if(!key)return;
+    const enabled=this.spec?.palette==='grandprix'&&this.spec.archetype==='circuito'&&this.preset.id!=='ligero';
+    key.castShadow=enabled;this.renderer.shadowMap.enabled=enabled;
+    if(enabled) {key.shadow.needsUpdate=true;this.renderer.shadowMap.needsUpdate=true;}
   }
 
   private lightGroup: Group | null = null;
@@ -641,10 +767,26 @@ export class RaceScene {
     const group = new Group();
     group.name = 'track';
 
+    if (palette.trackStyle === 'road') {
+      group.add(palette.name === 'desierto'
+        ? buildRailwayRoad(track, this.spec!.seed)
+        : buildGrandPrixRoad(track, palette));
+      if (palette.name === 'desierto') this.buildTrackFurniture(group, track, palette);
+      this.scene.add(group);
+      this.trackGroup = group;
+      return;
+    }
+
     const curve = new SharedCurve(track.spline);
     const tubular = clamp(Math.round(track.total / 0.9), 240, 1600);
 
     if (palette.trackStyle === 'channel') {
+      if (palette.name === 'jungla') {
+        group.add(buildLogTrack(track));
+        this.buildTrackFurniture(group, track, palette);
+        this.scene.add(group); this.trackGroup = group;
+        return;
+      }
       // Open roof. The chute becomes a running surface with real edges, which
       // is what a track on the ground looks like — and what kerbs sit on.
       // Opaque, not tinted glass: you are looking AT this surface now, not
@@ -653,7 +795,7 @@ export class RaceScene {
       // mostly by the key light rather than by the environment — crank the env
       // up here and the whole channel washes out to the colour of the sky.
       this.tubeEnvBase = 0.35;
-      this.tubeMaterial = new MeshStandardMaterial({
+      this.tubeMaterial = palette.name === 'magma' ? rockTrackMaterial() : new MeshStandardMaterial({
         color: palette.trackColor,
         roughness: 0.82,
         metalness: 0,
@@ -661,6 +803,11 @@ export class RaceScene {
         side: DoubleSide,
       });
       group.add(new Mesh(buildChannelGeometry(track, track.tubeRadius, tubular), this.tubeMaterial));
+      if (palette.name === 'magma') {
+        const outer = rockTrackMaterial(); outer.color.setHex(0x554a43);
+        const shell = new Mesh(buildChannelGeometry(track, track.tubeRadius + .2, tubular), outer);
+        shell.name = 'magma-rock-outer-shell'; group.add(shell);
+      }
       if (palette.kerbs) group.add(buildKerbs(track, track.tubeRadius, palette.kerbA, palette.kerbB));
       this.buildTrackFurniture(group, track, palette);
       this.scene.add(group);
@@ -733,121 +880,50 @@ export class RaceScene {
    * arching over the track — which is exactly the right look for a circuit.
    */
   private buildTrackFurniture(group: Group, track: Track, palette: Palette): void {
-    // A ring marks every change of section, so the geometry the generator chose
-    // is legible from inside the race rather than only in the spec.
-    const ringGeo = new TorusGeometry(track.tubeRadius + 0.22, 0.055, 8, 40);
-    track.landmarks.forEach((landmark, i) => {
-      if (landmark.s <= 1 || landmark.s >= track.finishS - 2) return;
-      const ring = new Mesh(
-        ringGeo,
-        new MeshBasicMaterial({
-          color: i % 2 ? palette.ringB : palette.ringA,
-          transparent: true,
-          opacity: 0.8,
-        }),
-      );
-      this.placeOnTrack(ring, landmark.s);
-      group.add(ring);
-    });
-
-    // Start gate and finish arch.
-    const gate = new Mesh(
-      new TorusGeometry(track.tubeRadius + 0.3, 0.09, 10, 44),
-      new MeshBasicMaterial({ color: palette.star, transparent: true, opacity: 0.55 }),
-    );
-    this.placeOnTrack(gate, 0.4);
-    group.add(gate);
-
-    const arch = new Mesh(
-      new TorusGeometry(track.tubeRadius + 0.42, 0.14, 12, 48),
-      new MeshBasicMaterial({ color: palette.finish }),
-    );
-    this.placeOnTrack(arch, track.finishS);
-    group.add(arch);
-
-    const halo = new Mesh(
-      new TorusGeometry(track.tubeRadius + 0.42, 0.42, 12, 48),
-      new MeshBasicMaterial({
-        color: palette.finish,
-        transparent: true,
-        opacity: 0.14,
-        blending: AdditiveBlending,
-        depthWrite: false,
-      }),
-    );
-    this.placeOnTrack(halo, track.finishS);
-    group.add(halo);
-  }
-
-  private placeOnTrack(object: Mesh, s: number): void {
-    const frame = this.track!.table.frameAt(s);
-    object.position.set(frame.p.x, frame.p.y, frame.p.z);
-    object.quaternion.setFromUnitVectors(
-      new Vector3(0, 0, 1),
-      this.tmpVec.set(frame.t.x, frame.t.y, frame.t.z).normalize(),
-    );
+    group.add(buildFurniture(track,palette));
   }
 
   private buildMarbles(): void {
     const spec = this.spec!;
-    this.marbleMeshes = spec.marbles.map((marble) => {
-      const color = new Color(hslToHex(marble.hue, marble.sat, marble.light));
-      const mesh = new Mesh(this.marbleGeo, this.makeMarbleMaterial(color));
-      // A white pole makes the roll visible; without it a sphere sliding and a
-      // sphere rolling look identical.
-      const cap = new Mesh(this.capGeo, new MeshBasicMaterial({ color: 0xffffff }));
-      cap.position.set(0, PHYSICS.marbleRadius * 0.82, 0);
-      mesh.add(cap);
-      this.scene.add(mesh);
-      return mesh;
-    });
-    this.lastSpin = spec.marbles.map(() => 0);
+    this.marbles=new MarbleSet(spec,this.preset,PALETTES[spec.palette].trackStyle);
+    this.marbleMeshes=this.marbles.meshes;
+    this.scene.add(this.marbles.group);
   }
 
   // -------------------------------------------------------------- per frame
 
-  private updateVisuals(dt: number): void {
+  private updateVisuals(_dt: number, time = this.sim?.time ?? 0): void {
+    if(this.timeline instanceof GraphPresentationTimeline) { this.updateGraphVisuals(time); return; }
     const sim = this.sim;
     const track = this.track;
-    if (!sim || !track) return;
+    if (!(sim instanceof RaceSim) || !track) return;
 
-    for (const marble of sim.marbles) {
-      const mesh = this.marbleMeshes[marble.id];
-      if (!mesh) continue;
-      const frame = track.table.frameAt(marble.s);
-      const theta = sim.theta(marble.id);
-      const offset = track.tubeRadius - PHYSICS.marbleRadius - 0.05;
-      mesh.position.set(
-        frame.p.x + frame.d.x * Math.cos(theta) * offset + frame.side.x * Math.sin(theta) * offset,
-        frame.p.y + frame.d.y * Math.cos(theta) * offset + frame.side.y * Math.sin(theta) * offset,
-        frame.p.z + frame.d.z * Math.cos(theta) * offset + frame.side.z * Math.sin(theta) * offset,
-      );
-      const deltaSpin = marble.spin - this.lastSpin[marble.id];
-      if (deltaSpin > 1e-6) {
-        mesh.rotateOnWorldAxis(this.tmpVec.set(frame.side.x, frame.side.y, frame.side.z), deltaSpin);
-        this.lastSpin[marble.id] = marble.spin;
-      }
+    const sample = this.timeline!.sample(time, this.camera.aspect, this.visualSample!);
+    for (let id = 0; id < sample.marbles.length; id++) {
+      this.marbleMeshes[id].position.copy(sample.marbles[id].position);
+      this.marbleMeshes[id].quaternion.copy(sample.marbles[id].quaternion);
     }
-
-    this.updateCamera(dt);
-
-    // After the camera: the mote field wraps around wherever the camera now is,
-    // so weather follows the race down the course instead of being left behind
-    // at the start line.
-    if (this.world?.motes) updateMotes(this.world.motes, dt, this.camera.position);
+    this.marbles?.updateContacts(sample.marbles, track);
+    this.camera.position.copy(sample.camera.position);
+    this.camera.quaternion.copy(sample.camera.quaternion);
+    if (this.camera.fov !== sample.fov) { this.camera.fov = sample.fov; this.camera.updateProjectionMatrix(); }
+    this.broadcast?.resize(this.camera.aspect, this.camera.fov);
+    this.broadcast?.update(sample.time, sample, this.timeline!, this.broadcastPreview || this.exporting);
+    if (this.world?.motes) updateMotes(this.world.motes, sample.time, this.camera.position);
+    this.world?.updateWater?.(sample.time);
+    this.world?.updateForest?.(sample.time);
+    this.world?.updateVolcanoes?.(sample.time);
+    this.world?.updateSpace?.(sample.time, this.camera.position);
 
     // Driven by SIM TIME and the leader's position, never by a wall clock. That
     // is what makes the cast identical in the preview and in the exported file:
     // a frame drawn in 3 ms and the same frame drawn in 300 ms are handed the
     // same `sim.time`, so the penguin is mid-flap at exactly the same instant.
-    if (this.cast) updateCharacters(this.cast, sim.time, sim.leader().s);
-    this.attribution?.update(sim.time, sim.endTime, sim.phase === 'finished');
+    if (this.cast) updateCharacters(this.cast, time, sim.leader().s);
+    this.grandPrix?.update(time,sim.leader().s,sim.finishOrder.length>0);
+    this.attribution?.update(time, sim.endTime, sim.phase === 'finished');
 
-    if (!this.confettiFired && sim.finishOrder.length > 0) {
-      this.confettiFired = true;
-      this.spawnConfetti();
-    }
-    this.updateConfetti(dt);
+    this.updateConfetti(time);
 
     if (this.onSnapshot) {
       const now = performance.now();
@@ -859,98 +935,12 @@ export class RaceScene {
     }
   }
 
-  /** Snap to where the countdown camera starts, so frame 0 is already framed. */
-  private resetCamera(): void {
-    const track = this.track!;
-    const start = track.table.frameAt(1.5);
-    const angle = -1.15;
-    this.camera.position.set(
-      start.p.x - start.t.x * Math.cos(angle) * 12 + start.side.x * Math.sin(angle) * 12,
-      start.p.y + 5.2,
-      start.p.z - start.t.z * Math.cos(angle) * 12 + start.side.z * Math.sin(angle) * 12,
-    );
-    const ahead = track.table.frameAt(7).p;
-    this.camLook.set(ahead.x, ahead.y, ahead.z);
-    this.camera.lookAt(this.camLook);
-  }
-
-  private updateCamera(dt: number): void {
-    const sim = this.sim!;
-    const track = this.track!;
-
-    if (sim.phase === 'finished') {
-      // Slow orbit of the finish line while the podium reads.
-      this.orbitAngle += dt * 0.3;
-      const centre = track.table.frameAt(track.finishS);
-      this.camTarget.set(
-        centre.p.x + Math.cos(this.orbitAngle) * 14,
-        centre.p.y + 6.5,
-        centre.p.z + Math.sin(this.orbitAngle) * 14,
-      );
-      this.tmpVec.set(centre.p.x, centre.p.y, centre.p.z);
-    } else if (sim.phase === 'countdown') {
-      // Three-quarter view of the grid, arcing slowly behind the marbles.
-      // Looking straight down the tube from behind frames a black screen with a
-      // ring in it and tells you nothing about the track you are about to race.
-      const t = 1 - sim.countdownLeft / COUNTDOWN;
-      const start = track.table.frameAt(1.5);
-      const angle = -1.15 + t * 0.5;
-      const distance = 12 - t * 2;
-      this.camTarget.set(
-        start.p.x - start.t.x * Math.cos(angle) * distance + start.side.x * Math.sin(angle) * distance,
-        start.p.y + 5.2 - t * 0.7,
-        start.p.z - start.t.z * Math.cos(angle) * distance + start.side.z * Math.sin(angle) * distance,
-      );
-      const ahead = track.table.frameAt(7 + t * 5).p;
-      this.tmpVec.set(ahead.x, ahead.y, ahead.z);
-    } else {
-      const standings = sim.standings();
-      const leader = standings[0];
-      const second = standings[1];
-      // Battle cam: when the front two are close, drop in behind them. The
-      // camera is the only place the broadcast gets to have an opinion.
-      //
-      // Held off for the first seconds, because the grid is by definition a
-      // dead heat and tightening there just buries the camera in the pack.
-      const gap = second ? Math.abs(leader.s - second.s) : 99;
-      const settled = clamp((sim.raceTime - 2) / 3, 0, 1);
-      const tight = clamp(1 - gap / 3, 0, 1) * settled;
-      const distance = 8.5 - tight * 3;
-      const height = 4.4 - tight * 1.2;
-
-      // Early on, `leader.s - distance` is before the start of the tube. Clamping
-      // it to 0 puts the camera exactly where the marbles are; instead, keep
-      // backing off along the opening tangent.
-      const behindS = leader.s - distance;
-      const behind = track.table.frameAt(Math.max(behindS, 0));
-      const overshoot = behindS < 0 ? -behindS : 0;
-
-      // Offset along the track's own up, not world up. On a steep plunge world
-      // up hangs the camera out over the drop and the pack slides to the bottom
-      // of frame; the local frame keeps the shot square to the chute whatever
-      // the gradient is doing.
-      this.camTarget.set(
-        behind.p.x - behind.d.x * height - behind.t.x * (1.6 + overshoot),
-        behind.p.y - behind.d.y * height - behind.t.y * (1.6 + overshoot),
-        behind.p.z - behind.d.z * height - behind.t.z * (1.6 + overshoot),
-      );
-      const ahead = track.table.frameAt(Math.min(leader.s + 3.5, track.total)).p;
-      this.tmpVec.set(ahead.x, ahead.y, ahead.z);
-    }
-
-    const k = 1 - Math.pow(0.0015, dt);
-    this.camera.position.lerp(this.camTarget, k);
-    this.camLook.lerp(this.tmpVec, k);
-    this.camera.lookAt(this.camLook);
-  }
-
   // -------------------------------------------------------------- confetti
 
   private spawnConfetti(): void {
-    const track = this.track!;
     const spec = this.spec!;
     const rng = stream(spec.seed, COSMETIC.confetti);
-    const centre = track.table.frameAt(track.finishS).p;
+    const centre = this.graph ? this.graph.exit.table.frameAt(this.graph.finishLocalS).p : this.track!.table.frameAt(this.track!.finishS).p;
     const n = 300;
     const pos = new Float32Array(n * 3);
     const col = new Float32Array(n * 3);
@@ -978,28 +968,24 @@ export class RaceScene {
       new PointsMaterial({ size: 0.19, vertexColors: true, transparent: true, opacity: 1 }),
     );
     this.scene.add(points);
-    this.confetti = { points, vel, life: 3.4 };
+    this.confetti = { points, vel, initial: pos.slice() };
   }
 
-  private updateConfetti(dt: number): void {
-    const confetti = this.confetti;
-    if (!confetti) return;
-    confetti.life -= dt;
-    if (confetti.life <= 0) {
-      this.clearConfetti();
-      return;
-    }
+  private updateConfetti(time: number): void {
+    const age = time - (this.timeline?.firstFinishTime ?? Infinity);
+    if (age < 0 || age >= 3.4) { this.clearConfetti(); return; }
+    if (!this.confetti) this.spawnConfetti();
+    const confetti = this.confetti!;
     const attr = confetti.points.geometry.attributes.position as BufferAttribute;
     const array = attr.array as Float32Array;
     for (let i = 0; i < confetti.vel.length; i++) {
       const v = confetti.vel[i];
-      v.y -= 6.5 * dt;
-      array[3 * i] += v.x * dt;
-      array[3 * i + 1] += v.y * dt;
-      array[3 * i + 2] += v.z * dt;
+      array[3*i] = confetti.initial[3*i] + v.x*age;
+      array[3*i+1] = confetti.initial[3*i+1] + v.y*age - .5*6.5*age*age;
+      array[3*i+2] = confetti.initial[3*i+2] + v.z*age;
     }
     attr.needsUpdate = true;
-    (confetti.points.material as PointsMaterial).opacity = clamp(confetti.life / 3.4, 0, 1);
+    (confetti.points.material as PointsMaterial).opacity = 1 - age/3.4;
   }
 
   private clearConfetti(): void {
@@ -1014,6 +1000,7 @@ export class RaceScene {
 
   /** What the HUD reads. Cheap enough to call at 10 Hz. */
   snapshot(): SceneSnapshot | null {
+    if(this.sim instanceof GraphRaceSim)return this.graphSnapshot(this.sim);
     const sim = this.sim;
     const track = this.track;
     if (!sim || !track) return null;
@@ -1057,12 +1044,12 @@ export class RaceScene {
 
   private disposeRace(): void {
     this.clearConfetti();
-    for (const mesh of this.marbleMeshes) {
-      this.scene.remove(mesh);
-      (mesh.material as Material).dispose();
-      for (const child of mesh.children) {
-        if (child instanceof Mesh) (child.material as MeshBasicMaterial).dispose();
-      }
+    this.timeline = null;
+    this.visualSample = null;
+    this.graphSample = null;
+    this.graph = null;
+    if(this.marbles) {
+      this.scene.remove(this.marbles.group);this.marbles.dispose();this.marbles=null;
     }
     this.marbleMeshes = [];
     this.tubeMaterial = null;
@@ -1078,14 +1065,25 @@ export class RaceScene {
 
     if (this.trackGroup) {
       this.scene.remove(this.trackGroup);
+      const geometries = new Set<BufferGeometry>();
+      const materials = new Set<Material>();
+      const textures = new Set<Texture>();
       this.trackGroup.traverse((object) => {
+        if (object instanceof InstancedMesh) object.dispose();
         if (object instanceof Mesh) {
-          object.geometry.dispose();
+          geometries.add(object.geometry);
           const material = object.material;
-          if (Array.isArray(material)) material.forEach((m) => m.dispose());
-          else material.dispose();
+          if (Array.isArray(material)) material.forEach((m) => materials.add(m));
+          else materials.add(material);
         }
       });
+      geometries.forEach((geometry) => geometry.dispose());
+      materials.forEach((material)=>{
+        const map=(material as MeshStandardMaterial).map;
+        if(map)textures.add(map);
+      });
+      textures.forEach(texture=>texture.dispose());
+      materials.forEach((material) => material.dispose());
       this.trackGroup = null;
     }
     if (this.starField) {
@@ -1108,20 +1106,33 @@ export class RaceScene {
       this.attribution.dispose();
       this.attribution = null;
     }
+    if (this.broadcast) {
+      this.camera.remove(this.broadcast.group);
+      this.broadcast.dispose();
+      this.broadcast = null;
+    }
     if (this.world) {
       this.scene.remove(this.world.group);
+      const geometries = new Set<BufferGeometry>(), materials = new Set<Material>();
       this.world.group.traverse((object) => {
-        if (object instanceof Mesh || object instanceof Points) {
-          object.geometry.dispose();
+        if (object instanceof InstancedMesh) object.dispose();
+        if (object instanceof Mesh || object instanceof Points || object instanceof Line) {
+          geometries.add(object.geometry);
           const material = object.material;
-          if (Array.isArray(material)) material.forEach((m) => m.dispose());
-          else material.dispose();
+          if (Array.isArray(material)) material.forEach((m) => materials.add(m));
+          else materials.add(material);
         }
       });
+      geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose());
       this.world = null;
+    }
+    if(this.grandPrix) {
+      this.scene.remove(this.grandPrix.group);
+      this.grandPrix.dispose();this.grandPrix=null;
     }
     if (this.lightGroup) {
       this.scene.remove(this.lightGroup);
+      this.lightGroup.traverse(object=>{if(object instanceof DirectionalLight)object.dispose();});
       this.lightGroup = null;
     }
     this.sim = null;
@@ -1135,8 +1146,6 @@ export class RaceScene {
     this.disposeRace();
     this.postFX?.dispose();
     this.postFX = null;
-    this.marbleGeo.dispose();
-    this.capGeo.dispose();
     this.renderer.dispose();
   }
 }

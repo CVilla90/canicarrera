@@ -22,6 +22,7 @@ import {
 } from 'three';
 
 import { VIDEO_ATTRIBUTION } from '../branding.ts';
+import type { BillboardConfig } from '../billboard.ts';
 import {
   outroCardOpacity,
   type AttributionBillboardPlacement,
@@ -97,25 +98,47 @@ function finishTexture(canvas: HTMLCanvasElement, anisotropy: number): CanvasTex
   return texture;
 }
 
-function buildBillboardTexture(anisotropy: number): CanvasTexture {
+function buildBillboardTexture(config: BillboardConfig, anisotropy: number): CanvasTexture {
   const [canvas, context] = makeCanvas(1024, 512);
   context.clearRect(0, 0, 1024, 512);
 
-  const gradient = context.createLinearGradient(0, 0, 1024, 512);
-  gradient.addColorStop(0, '#10191b');
-  gradient.addColorStop(1, INK);
   roundedRect(context, 18, 18, 988, 476, 48);
-  context.fillStyle = gradient;
+  context.fillStyle = config.boardColor;
   context.fill();
   context.lineWidth = 18;
-  context.strokeStyle = GOLD;
+  context.strokeStyle = config.frameColor;
   context.stroke();
 
   context.textAlign = 'center';
   context.textBaseline = 'middle';
-  context.fillStyle = GOLD;
-  context.font = fittedFont(context, VIDEO_ATTRIBUTION.billboardTitle, 850, 150, 72, 800);
-  context.fillText(VIDEO_ATTRIBUTION.billboardTitle, 512, 256);
+  context.fillStyle = config.fontColor;
+  context.font = fittedFont(context, config.text, 850, 150, 72, 800);
+  if (context.measureText(config.text).width <= 850) {
+    context.fillText(config.text, 512, 256);
+  } else {
+    // The 32-character cap still permits a wide all-caps message. Prefer a
+    // balanced two-line lockup to shrinking it into illegibility at race speed.
+    const characters = Array.from(config.text);
+    const midpoint = characters.length * 0.5;
+    const spaces = characters
+      .map((character, index) => (character === ' ' ? index : -1))
+      .filter((index) => index > 0 && index < characters.length - 1);
+    const splitAt = spaces.length > 0
+      ? spaces.reduce((best, index) =>
+          Math.abs(index - midpoint) < Math.abs(best - midpoint) ? index : best,
+        )
+      : Math.ceil(midpoint);
+    const lines = [
+      characters.slice(0, splitAt).join('').trim(),
+      characters.slice(splitAt).join('').trim(),
+    ];
+    const widest = lines.reduce((first, second) =>
+      context.measureText(first).width >= context.measureText(second).width ? first : second,
+    );
+    context.font = fittedFont(context, widest, 850, 112, 42, 800);
+    context.fillText(lines[0], 512, 190);
+    context.fillText(lines[1], 512, 322);
+  }
 
   return finishTexture(canvas, anisotropy);
 }
@@ -199,48 +222,54 @@ export interface AttributionParts {
   dispose(): void;
 }
 
-export function buildAttribution(layout: AttributionLayout, maxAnisotropy: number): AttributionParts {
+export function buildAttribution(
+  layout: AttributionLayout,
+  maxAnisotropy: number,
+  billboard: BillboardConfig | null,
+): AttributionParts {
   const billboards = new Group();
   billboards.name = 'video-attribution-billboards';
+  const billboardResources: Array<{ dispose(): void }> = [];
+  if (billboard && layout.billboards.length > 0) {
+    const billboardTexture = buildBillboardTexture(billboard, Math.min(8, maxAnisotropy));
+    const faceGeometry = new PlaneGeometry(1, 1);
+    const faceMaterial = new MeshBasicMaterial({
+      map: billboardTexture,
+      transparent: true,
+      depthWrite: false,
+      toneMapped: false,
+    });
+    const backingGeometry = new BoxGeometry(1, 1, 1);
+    const backingMaterial = new MeshBasicMaterial({
+      color: new Color(billboard.frameColor),
+      toneMapped: false,
+    });
 
-  const billboardTexture = buildBillboardTexture(Math.min(8, maxAnisotropy));
-  const faceGeometry = new PlaneGeometry(1, 1);
-  const faceMaterial = new MeshBasicMaterial({
-    map: billboardTexture,
-    transparent: true,
-    depthWrite: false,
-    toneMapped: false,
-  });
-  const backingGeometry = new BoxGeometry(1, 1, 1);
-  const backingMaterial = new MeshBasicMaterial({ color: new Color(GOLD), toneMapped: false });
-
-  const matrix = new Matrix4();
-  const basis = new Matrix4();
-  const quaternion = new Quaternion();
-  const faces = new InstancedMesh(
-    faceGeometry,
-    faceMaterial,
-    Math.max(1, layout.billboards.length),
-  );
-  const backs = new InstancedMesh(
-    backingGeometry,
-    backingMaterial,
-    Math.max(1, layout.billboards.length),
-  );
-  faces.name = 'attribution-sign-faces';
-  backs.name = 'attribution-sign-backs';
-  faces.count = layout.billboards.length;
-  backs.count = layout.billboards.length;
-  for (let i = 0; i < layout.billboards.length; i++) {
-    const placement = layout.billboards[i];
-    faces.setMatrixAt(i, billboardTransform(placement, true, matrix, basis, quaternion));
-    backs.setMatrixAt(i, billboardTransform(placement, false, matrix, basis, quaternion));
+    const matrix = new Matrix4();
+    const basis = new Matrix4();
+    const quaternion = new Quaternion();
+    const faces = new InstancedMesh(faceGeometry, faceMaterial, layout.billboards.length);
+    const backs = new InstancedMesh(backingGeometry, backingMaterial, layout.billboards.length);
+    faces.name = 'attribution-sign-faces';
+    backs.name = 'attribution-sign-backs';
+    for (let i = 0; i < layout.billboards.length; i++) {
+      const placement = layout.billboards[i];
+      faces.setMatrixAt(i, billboardTransform(placement, true, matrix, basis, quaternion));
+      backs.setMatrixAt(i, billboardTransform(placement, false, matrix, basis, quaternion));
+    }
+    faces.instanceMatrix.needsUpdate = true;
+    backs.instanceMatrix.needsUpdate = true;
+    faces.computeBoundingSphere();
+    backs.computeBoundingSphere();
+    billboards.add(backs, faces);
+    billboardResources.push(
+      faceGeometry,
+      faceMaterial,
+      backingGeometry,
+      backingMaterial,
+      billboardTexture,
+    );
   }
-  faces.instanceMatrix.needsUpdate = true;
-  backs.instanceMatrix.needsUpdate = true;
-  faces.computeBoundingSphere();
-  backs.computeBoundingSphere();
-  billboards.add(backs, faces);
 
   const endCard = new Group();
   endCard.name = 'video-attribution-outro';
@@ -292,11 +321,8 @@ export function buildAttribution(layout: AttributionLayout, maxAnisotropy: numbe
       card.scale.setScalar(scale);
     },
     dispose: () => {
-      faceGeometry.dispose();
-      faceMaterial.dispose();
-      backingGeometry.dispose();
-      backingMaterial.dispose();
-      billboardTexture.dispose();
+      billboards.traverse(object=>{if(object instanceof InstancedMesh)object.dispose();});
+      billboardResources.forEach((resource) => resource.dispose());
       scrimGeometry.dispose();
       scrimMaterial.dispose();
       endGeometry.dispose();

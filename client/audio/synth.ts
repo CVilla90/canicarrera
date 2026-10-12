@@ -100,6 +100,7 @@ const DRUM_SECONDS: Record<string, number> = {
   ghost: 0.075,
   hat: 0.055,
   ride: 0.34,
+  conga: 0.2,
 };
 
 /** How much of each percussion voice goes to the plate. */
@@ -109,6 +110,7 @@ const DRUM_SEND: Record<string, number> = {
   ghost: 0.04,
   hat: 0,
   ride: 0.05,
+  conga: 0.08,
 };
 
 /**
@@ -126,6 +128,7 @@ const DRUM_LEVEL: Record<string, number> = {
   ghost: 0.5,
   hat: 0.3,
   ride: 0.28,
+  conga: 0.48,
 };
 
 export const isDrumVoice = (voice: Voice): boolean => voice in DRUM_SECONDS;
@@ -195,6 +198,14 @@ function bakeDrum(ctx: BaseAudioContext, voice: string, gain: number): AudioBuff
         // separates a hi-hat from plain noise.
         sample = (hp - low) * Math.exp(-t / decay);
         low = hp;
+        break;
+      }
+      case 'conga': {
+        const freq = 175 + 65 * Math.exp(-t / 0.025);
+        const tone = Math.sin(2 * Math.PI * freq * t);
+        const slap = (white() - previous) * Math.exp(-t / 0.012) * 0.16;
+        previous += (white() - previous) * 0.22;
+        sample = (tone + slap) * Math.exp(-t / 0.07);
         break;
       }
       default:
@@ -430,6 +441,7 @@ function playNote(ctx: BaseAudioContext, buses: AudioBuses, note: MusicNote, at:
     case 'ghost':
     case 'hat':
     case 'ride':
+    case 'conga':
       // Unreachable: handled above. Listed so a new percussion voice added to
       // `Voice` without a baked recipe is a compile error, not silence.
       break;
@@ -601,6 +613,97 @@ function playNote(ctx: BaseAudioContext, buses: AudioBuses, note: MusicNote, at:
       octave.start(at);
       osc.stop(end + 0.02);
       octave.stop(end + 0.02);
+      break;
+    }
+    case 'chip': {
+      const osc = ctx.createOscillator();
+      osc.type = 'square';
+      osc.frequency.value = hz(note.note);
+      osc.connect(out);
+      const attack = Math.min(0.003, note.dur * 0.15);
+      const end = hit(out, at, note.gain * 0.24, attack, Math.max(0.001, note.dur - attack));
+      osc.start(at);
+      osc.stop(end + 0.01);
+      break;
+    }
+    case 'synthLead': {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = 3.2;
+      filter.frequency.setValueAtTime(2400, at);
+      filter.frequency.exponentialRampToValueAtTime(760, at + note.dur);
+      filter.connect(out);
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = hz(note.note);
+      osc.connect(filter);
+      const end = hit(out, at, note.gain * 0.3, 0.008, Math.max(0.001, note.dur - 0.008));
+      const send = ctx.createGain();
+      send.gain.value = 0.2;
+      out.connect(send);
+      send.connect(buses.reverbSend);
+      osc.start(at);
+      osc.stop(end + 0.02);
+      break;
+    }
+    case 'strings': {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.frequency.value = 1700;
+      filter.connect(out);
+      const oscillators: OscillatorNode[] = [];
+      for (const detune of [-7, 7]) {
+        const osc = ctx.createOscillator();
+        osc.type = detune < 0 ? 'sawtooth' : 'triangle';
+        osc.frequency.value = hz(note.note);
+        osc.detune.value = detune;
+        osc.connect(filter);
+        oscillators.push(osc);
+      }
+      const end = at + note.dur;
+      const attackEnd = Math.min(end, at + Math.min(0.12, note.dur * 0.3));
+      const releaseStart = Math.max(attackEnd, end - Math.min(0.16, note.dur * 0.3));
+      out.gain.setValueAtTime(0.0001, at);
+      out.gain.exponentialRampToValueAtTime(Math.max(note.gain * 0.12, 0.0002), attackEnd);
+      out.gain.setValueAtTime(Math.max(note.gain * 0.1, 0.0002), releaseStart);
+      out.gain.exponentialRampToValueAtTime(0.0001, end);
+      for (const osc of oscillators) {
+        osc.start(at);
+        osc.stop(end + 0.02);
+      }
+      break;
+    }
+    case 'brass': {
+      const filter = ctx.createBiquadFilter();
+      filter.type = 'lowpass';
+      filter.Q.value = 1.4;
+      filter.frequency.setValueAtTime(700, at);
+      filter.frequency.linearRampToValueAtTime(1900, at + note.dur * 0.35);
+      filter.frequency.exponentialRampToValueAtTime(620, at + note.dur);
+      filter.connect(out);
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.value = hz(note.note);
+      osc.connect(filter);
+      const end = hit(out, at, note.gain * 0.24, Math.min(0.025, note.dur * 0.2), Math.max(0.001, note.dur - 0.025));
+      osc.start(at);
+      osc.stop(end + 0.02);
+      break;
+    }
+    case 'marimba': {
+      const duration = Math.min(note.dur, 0.55);
+      const end = hit(out, at, note.gain * 0.3, 0.003, Math.max(0.001, duration - 0.003));
+      for (const [ratio, level] of [[1, 1], [4, 0.16]] as const) {
+        const osc = ctx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.value = hz(note.note) * ratio;
+        const partial = ctx.createGain();
+        partial.gain.value = level;
+        osc.connect(partial);
+        partial.connect(out);
+        osc.start(at);
+        osc.stop(end + 0.02);
+      }
       break;
     }
     case 'riser': {

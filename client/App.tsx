@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-import { simulate } from '@shared/sim.ts';
-import { buildScore, isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
-import { ARCHETYPES, ARCHETYPE_NAMES } from '@shared/generator.ts';
-import { PALETTE_NAMES } from '@shared/palette.ts';
+import { simulateRace as simulate, buildRaceScore as buildScore, RaceGenerationError } from '@shared/publicRace.ts';
+import { isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
+import { ARCHETYPES } from '@shared/generator.ts';
+import { readRaceLink, writeRaceLink, RaceInputError } from '@shared/raceLink.ts';
 import type { CreateRaceRequest } from '@shared/api.ts';
 
 import {
@@ -21,6 +21,11 @@ import { presetById, DEFAULT_PRESET_ID, type PresetId } from './render/presets.t
 import { planForBudget, budgetById, framesFor, DEFAULT_BUDGET_ID } from './render/budget.ts';
 import { createRace, fetchRace, requestRender, track, type RaceResult } from './lib/api.ts';
 import { detectLang, makeTranslate, type Lang } from './i18n.ts';
+import {
+  billboardFromSearchParams,
+  writeBillboardSearchParams,
+  type BillboardConfig,
+} from './billboard.ts';
 
 import { SafeFrame } from './ui/SafeFrame.tsx';
 import { Wordmark } from './ui/Wordmark.tsx';
@@ -54,11 +59,6 @@ const RESIZE_DEBOUNCE_MS = 220;
 const AUTO_NEXT_DELAY_MS = 6000;
 const AUTO_NEXT_STORAGE_KEY = 'canicarrera.autoNext';
 
-function allowedValue<T extends string>(value: string | null, allowed: readonly T[]): T | undefined {
-  return value !== null && allowed.some((candidate) => candidate === value)
-    ? (value as T)
-    : undefined;
-}
 
 /** Auto-next is the broadcast default, but the viewer's choice is sticky. */
 function loadAutoNext(): boolean {
@@ -91,6 +91,7 @@ export function App(): React.ReactElement {
   const [lang, setLang] = useState<Lang>(detectLang);
   const [status, setStatus] = useState<Status>('booting');
   const [fatal, setFatal] = useState<string | null>(null);
+  const [creationError,setCreationError]=useState<string|null>(null);
   const [race, setRace] = useState<RaceResult | null>(null);
   const [videoDuration, setVideoDuration] = useState(0);
   const [snapshot, setSnapshot] = useState<SceneSnapshot | null>(null);
@@ -109,6 +110,7 @@ export function App(): React.ReactElement {
   const nativeFullscreenRef = useRef(false);
   const [autoNext, setAutoNext] = useState(loadAutoNext);
   const [autoNextRemaining, setAutoNextRemaining] = useState<number | null>(null);
+  const [billboard, setBillboard] = useState<BillboardConfig | null>(null);
   /** A user action cancels auto-next for this finish, not for all future races. */
   const autoNextSuppressedRaceRef = useRef<string | null>(null);
 
@@ -139,6 +141,11 @@ export function App(): React.ReactElement {
 
   const t = makeTranslate(lang);
 
+  useEffect(() => {
+    sceneRef.current?.setBroadcastPreview(immersive);
+    sceneRef.current?.setBroadcastLanguage(lang);
+  }, [immersive, lang]);
+
   // -------------------------------------------------------------- boot
 
   useEffect(() => {
@@ -159,6 +166,7 @@ export function App(): React.ReactElement {
       return;
     }
     sceneRef.current = scene;
+    scene.setBroadcastLanguage(lang);
     scene.setSize(window.innerWidth, window.innerHeight);
     // Debug handle. Cheap, and the alternative when something goes wrong in the
     // render loop is rebuilding the bundle just to look at a number.
@@ -176,6 +184,7 @@ export function App(): React.ReactElement {
     scene.onContextChange = (state) => {
       setContextLost(state === 'lost');
       if (state === 'lost') {
+        abortRef.current?.abort();
         audioRef.current?.stop();
         track('context_lost', {});
       } else {
@@ -239,31 +248,38 @@ export function App(): React.ReactElement {
   }, []);
 
   const loadRace = useCallback(
-    async (result: RaceResult, options: { probe?: boolean } = {}): Promise<void> => {
+    async (
+      result: RaceResult,
+      options: { probe?: boolean; billboard?: BillboardConfig | null } = {},
+    ): Promise<void> => {
       const scene = sceneRef.current;
       if (!scene) return;
+      const nextBillboard = options.billboard ?? null;
 
       setRace(result);
+      setBillboard(nextBillboard);
       setPanel('none');
       setExportPhase('choose');
       setExportResult(null);
       setExportError(null);
       resultBlobRef.current = null;
 
-      // One simulation, three consumers: the frame count, the soundtrack and
-      // the export's own length check. `trace` collects the contact events and
-      // the tension curve the score is arranged against.
-      const summary = simulate(result.spec, undefined, { trace: true });
+      const previousWorkload=scene.workloadKey;
+      // A replacement may need an asynchronous capability probe. The old RAF
+      // must not advance the newly loaded sim while the probe renders it.
+      scene.stop();
+      scene.load(result.spec, { billboard: nextBillboard });
+
+      // Canonical presentation and audio share the selected race's pre-simulation.
+      const summary = scene.timeline!.summary;
       setVideoDuration(summary.videoDuration);
       audioRef.current?.load(
         buildScore(result.spec, summary, { genre: audioSettingsRef.current.genre }),
       );
 
-      scene.load(result.spec);
-
       // Measure before the lights, not during them: a benchmark that stutters
       // the countdown is worse than one second of an honest "measuring" label.
-      if (options.probe) {
+      if (options.probe || previousWorkload!==scene.workloadKey) {
         setStatus('measuring');
         const measured = await probeCapability(scene);
         setCapability(measured);
@@ -285,10 +301,9 @@ export function App(): React.ReactElement {
       setStatus('ready');
 
       const url = new URL(window.location.href);
-      url.searchParams.set('c', result.spec.seed);
-      url.searchParams.set('world', result.spec.palette);
-      url.searchParams.set('track', result.spec.archetype);
+      writeRaceLink(url.searchParams, result.spec);
       url.searchParams.set('music', audioSettingsRef.current.genre);
+      writeBillboardSearchParams(url.searchParams, nextBillboard);
       url.searchParams.delete('r');
       window.history.replaceState(null, '', url);
     },
@@ -379,10 +394,8 @@ export function App(): React.ReactElement {
     setStatus('creating');
     const params = new URLSearchParams(window.location.search);
     const raceId = params.get('r');
-    const seed = params.get('c');
-    const palette = allowedValue(params.get('world'), PALETTE_NAMES);
-    const archetype = allowedValue(params.get('track'), ARCHETYPE_NAMES);
     const requestedGenre = params.get('music');
+    const requestedBillboard = billboardFromSearchParams(params);
 
     if (isMusicGenre(requestedGenre)) {
       const nextSettings = { ...audioSettingsRef.current, genre: requestedGenre };
@@ -395,15 +408,15 @@ export function App(): React.ReactElement {
     try {
       let result: RaceResult | null = null;
       if (raceId) result = await fetchRace(raceId);
-      if (!result) result = await createRace({ seed: seed || undefined, palette, archetype });
-      await loadRace(result, { probe: true });
+      if (!result) result = await createRace(readRaceLink(params));
+      await loadRace(result, { probe: true, billboard: requestedBillboard });
     } catch (error) {
       // Without this the busy overlay stays up forever and the page reads as
       // hung — the same symptom as a lost context, from a different cause.
       // `createRace` already falls back to local curation, so reaching here
       // means the scene itself failed to build.
       setStatus('error');
-      setFatal(error instanceof Error ? error.message : t('error.race'));
+      setFatal(error instanceof RaceInputError ? t('error.raceLink') : error instanceof RaceGenerationError ? t('error.raceLayout') : t('error.race'));
     }
   }
 
@@ -471,12 +484,13 @@ export function App(): React.ReactElement {
   const newRace = useCallback(
     async (
       request: CreateRaceRequest = {},
-      options: { music?: MusicChoice } = {},
+      options: { music?: MusicChoice; billboard?: BillboardConfig | null } = {},
     ): Promise<void> => {
       if (race) autoNextSuppressedRaceRef.current = race.id;
       setAutoNextRemaining(null);
       setStatus('creating');
       setSnapshot(null);
+      setCreationError(null);
       try {
         const result = await createRace(request);
         if (options.music) {
@@ -489,13 +503,15 @@ export function App(): React.ReactElement {
           saveSettings(nextSettings);
           audioRef.current?.setSettings(nextSettings);
         }
-        await loadRace(result);
-      } catch {
+        await loadRace(result, { billboard: options.billboard ?? null });
+      } catch(error) {
         // Same reasoning as `boot`: never leave the busy overlay up.
+        setSnapshot(sceneRef.current?.sim?sceneRef.current.snapshot():null);
+        setCreationError(t(error instanceof RaceGenerationError?'error.raceLayout':'error.race'));
         setStatus('ready');
       }
     },
-    [loadRace, race],
+    [loadRace, race, t],
   );
 
   const replay = useCallback((): void => {
@@ -539,7 +555,7 @@ export function App(): React.ReactElement {
       if (!director) return;
 
       if (genreChanged && race) {
-        const summary = simulate(race.spec, undefined, { trace: true });
+        const summary = sceneRef.current?.timeline?.summary ?? simulate(race.spec);
         director.load(buildScore(race.spec, summary, { genre: next.genre }));
         const url = new URL(window.location.href);
         url.searchParams.set('music', next.genre);
@@ -577,7 +593,7 @@ export function App(): React.ReactElement {
     (selection: RaceSetupSelection): void => {
       void newRace(
         { palette: selection.palette, archetype: selection.archetype },
-        { music: selection.music },
+        { music: selection.music, billboard: selection.billboard },
       );
     },
     [newRace],
@@ -586,10 +602,9 @@ export function App(): React.ReactElement {
   const copyLink = useCallback((): void => {
     if (!race) return;
     const url = new URL(window.location.pathname, window.location.origin);
-    url.searchParams.set('c', race.spec.seed);
-    url.searchParams.set('world', race.spec.palette);
-    url.searchParams.set('track', race.spec.archetype);
+    writeRaceLink(url.searchParams, race.spec);
     url.searchParams.set('music', audioSettingsRef.current.genre);
+    writeBillboardSearchParams(url.searchParams, billboard);
     void navigator.clipboard?.writeText(url.toString()).then(
       () => {
         setCopied(true);
@@ -597,7 +612,7 @@ export function App(): React.ReactElement {
       },
       () => undefined,
     );
-  }, [race]);
+  }, [billboard, race]);
 
   const startExport = useCallback(async (): Promise<void> => {
     const scene = sceneRef.current;
@@ -786,7 +801,7 @@ export function App(): React.ReactElement {
   // -------------------------------------------------------------- render
 
   const busy = status === 'creating' || status === 'measuring';
-  const archetypeLabel = race ? ARCHETYPES[race.spec.archetype].label : null;
+  const archetypeLabel = race ? race.spec.archetype==='bifurcacion' ? t('setup.track.bifurcacion.short') : ARCHETYPES[race.spec.archetype].label : null;
 
   return (
     <>
@@ -798,12 +813,21 @@ export function App(): React.ReactElement {
           <div className="slab max-w-sm px-5 py-5">
             <h2 className="u-narrow text-[20px] font-bold uppercase">{t('error.title')}</h2>
             <p className="mt-2 text-[13px] leading-relaxed text-(--color-dim)">{fatal}</p>
+            <button type="button" className="btn mt-4 w-full" onClick={()=>{
+              const url=new URL(window.location.href);for(const key of ['c','r','g'])url.searchParams.delete(key);window.location.assign(url.href);
+            }}>{t('action.new')}</button>
           </div>
         </div>
       )}
 
       {status !== 'error' && (
         <>
+          {creationError && (
+            <div role="alert" className="slab pointer-events-auto fixed left-1/2 top-1/2 z-50 w-[min(90vw,420px)] -translate-x-1/2 -translate-y-1/2 px-5 py-4">
+              <p className="text-[13px]">{creationError}</p>
+              <button type="button" className="btn mt-3 w-full" onClick={()=>setCreationError(null)}>{t('action.close')}</button>
+            </div>
+          )}
           {!immersive && (
             <div
               className="pointer-events-auto fixed z-10"

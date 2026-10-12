@@ -28,9 +28,11 @@ import {
   Color,
   ConeGeometry,
   CylinderGeometry,
+  DoubleSide,
   Euler,
   Group,
   InstancedMesh,
+  IcosahedronGeometry,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -53,6 +55,17 @@ import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
 import { buildPropLayout } from './WorldLayout.ts';
 import { buildTerrainHeightfield } from './TerrainLayout.ts';
+import { buildJungleLayout } from './JungleLayout.ts';
+import { buildJungleWorld } from './JungleWorld.ts';
+import { buildWaterFeatureLayout, carvedWaterHeight, type WaterFeatureLayout } from './WaterFeatureLayout.ts';
+import { buildWaterWorld } from './WaterWorld.ts';
+import { buildMagmaLayout } from './MagmaLayout.ts';
+import { buildMagmaWorld, magmaMaterial } from './MagmaWorld.ts';
+import { buildSpaceWorld } from './SpaceWorld.ts';
+import { buildRailwayLayout } from './RailwayLayout.ts';
+import { buildRailwaySupports } from './RailwayWorld.ts';
+import { buildTunnelMountainLayout, type TunnelMountainLayout } from './TunnelMountainLayout.ts';
+import type { GrandPrixLayout } from './GrandPrixLayout.ts';
 import {
   buildAttributionLayout,
   type AttributionLayout,
@@ -96,9 +109,15 @@ const SKY_FRAGMENT = /* glsl */ `
 
 export interface WorldParts {
   group: Group;
-  motes: { points: Points; drift: Vector3; span: number; base: Vector3 } | null;
+  motes: { points: Points; drift: Vector3; span: number; initial: Float32Array } | null;
   setPiece: TunnelSetPieceLayout | null;
   attribution: AttributionLayout;
+  setPreset?: (preset: string) => void;
+  water: WaterFeatureLayout | null;
+  updateWater?: (time: number) => void;
+  updateForest?: (time: number) => void;
+  updateVolcanoes?: (time: number) => void;
+  updateSpace?: (time: number, camera: Vector3) => void;
 }
 
 /**
@@ -261,6 +280,12 @@ function propGeometry(palette: Palette): Geometry | null {
       return new SphereGeometry(1, 10, 6);
     case 'shards':
       return new OctahedronGeometry(1, 0);
+    case 'basalt':
+      return new IcosahedronGeometry(1, 0);
+    case 'grandstands':
+      // Long, low blocks read as distant grandstands while keeping the world
+      // to the same single instanced draw call as every other surface biome.
+      return new BoxGeometry(1, 1, 1);
     default:
       return null;
   }
@@ -274,6 +299,8 @@ function moteSize(palette: Palette): number {
       return 0.09;
     case 'spores':
       return 0.11;
+    case 'confetti':
+      return 0.13;
     default:
       return 0.1;
   }
@@ -282,12 +309,16 @@ function moteSize(palette: Palette): number {
 /** Where the motes go, per second. Sand blows sideways; snow falls. */
 function moteDrift(palette: Palette): Vector3 {
   switch (palette.motes) {
+    case 'ash':
+      return new Vector3(1.7, -.65, .5);
     case 'snow':
       return new Vector3(0.6, -1.5, 0.2);
     case 'sand':
       return new Vector3(6.5, -0.4, 1.2);
     case 'spores':
       return new Vector3(0.3, 0.55, 0.2);
+    case 'confetti':
+      return new Vector3(1.8, -0.65, 0.55);
     default:
       return new Vector3();
   }
@@ -299,11 +330,28 @@ const vector = (value: LayoutVec3): Vector3 => new Vector3(value.x, value.y, val
  * Turns the pure mine contract into a deliberately simple vertical slice.
  *
  * Two open faceted cylinders provide separate outside and inside surfaces. This
- * gives the tunnel real thickness without CSG, while the portals and timber
- * frames explain the opening from both directions. Everything is static except
+ * lives inside a ground-founded ridge with open portal faces. The portals and
+ * timber frames explain the excavation from both directions. Everything is static except
  * for ordinary Three.js lights, so preview and offline export see identical
  * geometry at every simulation time.
  */
+function buildTunnelMountain(layout: TunnelMountainLayout, kind: TunnelSetPieceLayout['kind']): Mesh {
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new BufferAttribute(new Float32Array(layout.positions), 3));
+  geometry.setIndex(layout.indices);
+  geometry.computeVertexNormals();
+  const glacier = kind === 'glacier-ice-cave';
+  const mountain = new Mesh(geometry, new MeshStandardMaterial({
+    color: glacier ? 0xabc5d3 : 0xa66f43,
+    roughness: glacier ? 0.82 : 1,
+    metalness: 0,
+    flatShading: true,
+    side: DoubleSide,
+  }));
+  mountain.name = glacier ? 'glacier-mountain-with-passage' : 'desert-ridge-with-passage';
+  return mountain;
+}
+
 function buildDesertMineTunnel(layout: DesertMineTunnelLayout): Group {
   const group = new Group();
   group.name = 'desert-mine-tunnel';
@@ -312,22 +360,6 @@ function buildDesertMineTunnel(layout: DesertMineTunnelLayout): Group {
   const centre = vector(layout.centre);
   const shellLength = vector(layout.exit.p).distanceTo(vector(layout.entrance.p));
   const cylinderRotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
-
-  const outer = new Mesh(
-    new CylinderGeometry(
-      layout.outerRadius * 0.98,
-      layout.outerRadius * 1.04,
-      shellLength,
-      11,
-      1,
-      true,
-    ),
-    new MeshStandardMaterial({ color: 0x4a2d1d, roughness: 1, metalness: 0 }),
-  );
-  outer.name = 'mine-rock-shell';
-  outer.position.copy(centre);
-  outer.quaternion.copy(cylinderRotation);
-  group.add(outer);
 
   const lining = new Mesh(
     new CylinderGeometry(
@@ -429,27 +461,6 @@ function buildGlacierIceCave(layout: GlacierIceCaveLayout): Group {
   const centre = vector(layout.centre);
   const shellLength = vector(layout.exit.p).distanceTo(vector(layout.entrance.p));
   const cylinderRotation = new Quaternion().setFromUnitVectors(new Vector3(0, 1, 0), axis);
-
-  const outer = new Mesh(
-    new CylinderGeometry(
-      layout.outerRadius * 1.02,
-      layout.outerRadius * 0.98,
-      shellLength,
-      12,
-      2,
-      true,
-    ),
-    new MeshStandardMaterial({
-      color: 0x759eb8,
-      roughness: 0.72,
-      metalness: 0.06,
-      flatShading: true,
-    }),
-  );
-  outer.name = 'ice-cave-outer-shell';
-  outer.position.copy(centre);
-  outer.quaternion.copy(cylinderRotation);
-  group.add(outer);
 
   const lining = new Mesh(
     new CylinderGeometry(
@@ -732,35 +743,64 @@ function buildJungleRuin(layout: JungleRuinLayout): Group {
  * Returns a group to add to the scene plus a handle on the motes, which are the
  * only part that animates.
  */
-export function buildWorld(palette: Palette, track: Track, seed: string): WorldParts {
+export function buildWorld(
+  palette: Palette,
+  track: Track,
+  seed: string,
+  options: { billboards?: boolean; grandPrix?:GrandPrixLayout; preset?: string } = {},
+): WorldParts {
   const group = new Group();
   group.name = 'world';
+  const terrain = palette.kind === 'surface'
+    ? buildTerrainHeightfield(track, palette.groundRelief, palette.name === 'jungla' ? 128 : undefined)
+    : null;
   // Authored crossings take priority. Attribution is then selected around
   // those intervals and, in turn, reserves its bounds before props or the cast
   // are placed. That ordering keeps every overlap intentional.
-  const setPiece: TunnelSetPieceLayout | null =
+  let setPiece: TunnelSetPieceLayout | null =
     palette.kind !== 'surface'
       ? null
       : palette.name === 'desierto'
-        ? buildDesertMineTunnelLayout(track, seed)
+        ? buildDesertMineTunnelLayout(track, seed, terrain!.meshHeightAt)
         : palette.name === 'glaciar'
-          ? buildGlacierIceCaveLayout(track, seed)
+          ? buildGlacierIceCaveLayout(track, seed, terrain!.meshHeightAt)
           : palette.name === 'jungla'
             ? buildJungleRuinLayout(track, seed)
             : null;
-  const attribution = buildAttributionLayout(track, seed, {
-    exclusions: setPiece ? [setPiece.spectatorExclusion] : [],
-  });
+  const mountain = setPiece && setPiece.kind !== 'jungle-ruin'
+    ? buildTunnelMountainLayout(track, setPiece, terrain!.meshHeightAt) : null;
+  if (setPiece && setPiece.kind !== 'jungle-ruin') {
+    // A tunnel is only rendered as a passage through actual terrain. The
+    // broader footprint also reserves scenery and billboards.
+    setPiece = mountain ? {...setPiece, propExclusion: mountain.propExclusion} : null;
+  }
+  const water = palette.name === 'jungla' && terrain
+    ? buildWaterFeatureLayout(track, seed, terrain.heightAt,
+        setPiece ? [setPiece.spectatorExclusion] : [])
+    : null;
+  const railway = palette.name === 'desierto' && terrain
+    ? buildRailwayLayout(track, terrain.heightAt, setPiece ? [setPiece.spectatorExclusion] : [])
+    : null;
+  const magma = palette.name === 'magma' && terrain ? buildMagmaLayout(track, seed, terrain.meshHeightAt) : null;
+  const volcanoExclusions = magma?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? [];
+  const attribution: AttributionLayout = options.billboards
+    ? buildAttributionLayout(track, seed, {
+        exclusions: [...(setPiece ? [setPiece.spectatorExclusion] : []), ...(water ? [water.arcExclusion] : []), ...(options.grandPrix?.arcExclusions ?? [])],
+        propExclusions: [...(setPiece ? [setPiece.propExclusion] : []), ...(water ? [water.propExclusion] : []), ...(railway?.propExclusions ?? []), ...volcanoExclusions, ...(options.grandPrix?.propExclusions ?? [])],
+      })
+    : { billboards: [], propExclusions: [], spectatorExclusions: [] };
   if (palette.kind !== 'surface') {
-    return { group, motes: null, setPiece: null, attribution };
+    const space = buildSpaceWorld(track, seed, options.preset);
+    group.add(space.group);
+    return { group, motes: null, setPiece: null, attribution, water: null, updateSpace: space.update, setPreset: space.setPreset };
   }
 
   // TerrainLayout owns both the world extent and the complete height function.
   // Keeping that contract renderer-free lets Node prove the actual mesh grid
   // remains below every branch of the course before Three.js draws it.
-  const terrain = buildTerrainHeightfield(track, palette.groundRelief);
-  const centre = new Vector3(terrain.centre.x, terrain.centre.y, terrain.centre.z);
-  const { reach } = terrain;
+  const surfaceTerrain = terrain!;
+  const centre = new Vector3(surfaceTerrain.centre.x, surfaceTerrain.centre.y, surfaceTerrain.centre.z);
+  const { reach } = surfaceTerrain;
 
   // ---- sky dome
   const sky = new Mesh(
@@ -783,12 +823,21 @@ export function buildWorld(palette: Palette, track: Track, seed: string): WorldP
   sky.renderOrder = -1;
   group.add(sky);
 
+  // GP has its own connected verges, graded terrain and reserved venue kit.
+  // Other surface worlds retain their existing lower-terrain clearance contract.
+  if(options.grandPrix) return {group,motes:null,setPiece:null,attribution,water:null};
+
   // ---- terrain
   //
-  const groundHeightAt = terrain.heightAt;
+  const groundHeightAt = water ? carvedWaterHeight(surfaceTerrain.heightAt, water, surfaceTerrain.cellSize) : surfaceTerrain.heightAt;
 
+  let setPreset: WorldParts['setPreset'];
+  let waterPreset:((preset:string)=>void)|undefined;
+  let updateWater: WorldParts['updateWater'];
+  let updateForest: WorldParts['updateForest'];
+  let updateVolcanoes: WorldParts['updateVolcanoes'];
   if (palette.ground !== null) {
-    const { segments, size } = terrain;
+    const { segments, size } = surfaceTerrain;
     const groundGeo = new PlaneGeometry(size, size, segments, segments);
     const position = groundGeo.attributes.position as BufferAttribute;
     for (let i = 0; i < position.count; i++) {
@@ -802,50 +851,120 @@ export function buildWorld(palette: Palette, track: Track, seed: string): WorldP
     }
     groundGeo.computeVertexNormals();
 
+    const lavaFloor = magma ? magmaMaterial() : null;
     const ground = new Mesh(
       groundGeo,
-      new MeshStandardMaterial({ color: palette.ground, roughness: 0.95, metalness: 0 }),
+      lavaFloor?.material ?? new MeshStandardMaterial({ color: palette.ground, roughness: 0.95, metalness: 0 }),
     );
     ground.rotation.x = -Math.PI / 2;
+    ground.name = 'terrain-ground';
     ground.position.set(centre.x, centre.y, centre.z);
     group.add(ground);
+    if (magma && lavaFloor) {
+      const volcanoes = buildMagmaWorld(magma, options.preset ?? 'estandar');
+      group.add(volcanoes.group); setPreset = volcanoes.setPreset;
+      updateVolcanoes = time => { lavaFloor.update(time); volcanoes.update(time); };
+    }
+
+    if (railway) group.add(buildRailwaySupports(railway));
+
+    if (mountain && setPiece) group.add(buildTunnelMountain(mountain, setPiece.kind));
 
     if (setPiece?.kind === 'desert-mine') group.add(buildDesertMineTunnel(setPiece));
     if (setPiece?.kind === 'glacier-ice-cave') group.add(buildGlacierIceCave(setPiece));
     if (setPiece?.kind === 'jungle-ruin') group.add(buildJungleRuin(setPiece));
 
+    if (water) {
+      const renderedWater = buildWaterWorld(water, groundHeightAt,{course:track,preset:options.preset,reserved:[...attribution.propExclusions,...(setPiece?[setPiece.propExclusion]:[])]});
+      group.add(renderedWater.group);
+      updateWater = renderedWater.update;
+      waterPreset = renderedWater.setPreset;
+    }
+
+    if (palette.name === 'jungla') {
+      const plants = buildJungleLayout(track, seed, groundHeightAt, [
+        ...(setPiece ? [setPiece.propExclusion] : []),
+        ...(water ? [water.propExclusion] : []),
+        ...attribution.propExclusions,
+      ], [
+        ...(setPiece ? [setPiece.propExclusion] : []),
+        ...(water ? [water.bankExclusion] : []),
+        ...attribution.propExclusions,
+      ]);
+      const forest = buildJungleWorld(plants, options.preset ?? 'estandar');
+      group.add(forest.group);
+      setPreset = preset => {forest.setPreset(preset);waterPreset?.(preset);};
+      updateForest = forest.update;
+    }
+
     // ---- scenery
     const propGeo = propGeometry(palette);
-    if (propGeo && palette.propCount > 0) {
+    if (propGeo && palette.propCount > 0 && palette.name !== 'jungla') {
       const placements = buildPropLayout(palette, track, seed, groundHeightAt, {
         exclusions: [
           ...(setPiece ? [setPiece.propExclusion] : []),
+          ...(water ? [water.propExclusion] : []),
+          ...(railway?.propExclusions ?? []),
+          ...volcanoExclusions,
           ...attribution.propExclusions,
         ],
       });
-      const mesh = new InstancedMesh(
-        propGeo,
-        new MeshStandardMaterial({ color: palette.propColor, roughness: 0.9, metalness: 0 }),
-        palette.propCount,
-      );
       const matrix = new Matrix4();
       const pos = new Vector3();
       const quat = new Quaternion();
       const scale = new Vector3();
       const axis = new Vector3();
-      for (let i = 0; i < placements.length; i++) {
-        const placement = placements[i];
-        pos.set(placement.x, placement.y, placement.z);
-        scale.set(placement.scaleX, placement.scaleY, placement.scaleZ);
-        axis.set(placement.axisX, placement.axisY, placement.axisZ);
-        quat.setFromAxisAngle(axis, placement.angle);
-        mesh.setMatrixAt(i, matrix.compose(pos, quat, scale));
+      const tiers = palette.props === 'grandstands' ? 3 : 1;
+      const localOffset = new Vector3();
+      for (let tier = 0; tier < tiers; tier++) {
+        const mesh = new InstancedMesh(
+          propGeo,
+          new MeshStandardMaterial({
+            // Instance colours are multiplied by the base material colour.
+            // Grand Prix needs white here or its red/white seating collapses
+            // into near-black silhouettes after tone mapping.
+            color: palette.props === 'grandstands' ? 0xffffff : palette.propColor,
+            roughness: 0.9,
+            metalness: 0,
+          }),
+          palette.propCount,
+        );
+        for (let i = 0; i < placements.length; i++) {
+          const placement = placements[i];
+          axis.set(placement.axisX, placement.axisY, placement.axisZ);
+          quat.setFromAxisAngle(axis, placement.angle);
+          if (palette.props === 'grandstands') {
+            const tierHeight = placement.scaleY / tiers;
+            const groundY = placement.y - placement.scaleY * 0.5;
+            pos.set(placement.x, groundY + (tier + 0.5) * tierHeight, placement.z);
+            // Recede each higher row in local depth so the silhouette reads as
+            // stepped seating from either course direction.
+            localOffset
+              .set(0, 0, (tier - 1) * placement.scaleZ * 0.18)
+              .applyQuaternion(quat);
+            pos.add(localOffset);
+            scale.set(
+              placement.scaleX,
+              tierHeight,
+              placement.scaleZ * (1 - tier * 0.2),
+            );
+            mesh.setColorAt(
+              i,
+              new Color([0x202830, 0xe1262f, 0xe7e7e2][(i + tier) % 3]),
+            );
+          } else {
+            pos.set(placement.x, placement.y, placement.z);
+            scale.set(placement.scaleX, placement.scaleY, placement.scaleZ);
+          }
+          mesh.setMatrixAt(i, matrix.compose(pos, quat, scale));
+        }
+        // Rejection is allowed to leave fewer instances than the world's budget.
+        // Uninitialised matrices must never render at the origin, on the grid.
+        mesh.count = placements.length;
+        mesh.instanceMatrix.needsUpdate = true;
+        if (mesh.instanceColor) mesh.instanceColor.needsUpdate = true;
+        group.add(mesh);
       }
-      // Rejection is allowed to leave fewer instances than the world's budget.
-      // Uninitialised matrices must never render at the origin, on the grid.
-      mesh.count = placements.length;
-      mesh.instanceMatrix.needsUpdate = true;
-      group.add(mesh);
     }
   }
 
@@ -877,10 +996,10 @@ export function buildWorld(palette: Palette, track: Track, seed: string): WorldP
       }),
     );
     group.add(points);
-    motes = { points, drift: moteDrift(palette), span, base: new Vector3() };
+    motes = { points, drift: moteDrift(palette), span, initial: array.slice() };
   }
 
-  return { group, motes, setPiece, attribution };
+  return { group, motes, setPiece, attribution, setPreset, water, updateWater, updateForest, updateVolcanoes };
 }
 
 /**
@@ -891,16 +1010,16 @@ export function buildWorld(palette: Palette, track: Track, seed: string): WorldP
  * on the *drift* axis is what makes it seamless — snow leaving the bottom
  * re-enters at the top.
  */
-export function updateMotes(motes: NonNullable<WorldParts['motes']>, dt: number, camera: Vector3): void {
+export function updateMotes(motes: NonNullable<WorldParts['motes']>, time: number, camera: Vector3): void {
   const attr = motes.points.geometry.attributes.position as BufferAttribute;
   const array = attr.array as Float32Array;
   const { drift, span } = motes;
   const twice = span * 2;
 
   for (let i = 0; i < array.length; i += 3) {
-    array[i] += drift.x * dt;
-    array[i + 1] += drift.y * dt;
-    array[i + 2] += drift.z * dt;
+    array[i] = motes.initial[i] + drift.x * time;
+    array[i + 1] = motes.initial[i + 1] + drift.y * time;
+    array[i + 2] = motes.initial[i + 2] + drift.z * time;
 
     // Wrap into the box centred on the camera. `((v % t) + t) % t` rather than
     // a conditional, so a large dt (a stalled tab, a slow export frame) cannot
