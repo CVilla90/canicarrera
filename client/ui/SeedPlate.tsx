@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { Translate } from '../i18n.ts';
+import { Icon } from './Icons.tsx';
 
 /**
  * The seed, treated as a race number rather than a debug string.
@@ -43,11 +44,11 @@ export function SeedPlate({
   };
 
   return (
-    <div className="slab slab-quiet flex items-center gap-3 px-3 py-2">
-      <span className="u-label shrink-0">{t('hud.seed')}</span>
+    <div className="slab slab-quiet flex min-h-11 max-w-full items-center gap-3 px-3">
+      <span className={`u-label shrink-0 ${editing ? 'compact:hidden' : 'max-[359px]:hidden'}`}>{t('hud.seed')}</span>
       {editing ? (
         <form
-          className="flex items-center gap-2"
+          className="flex min-w-0 items-center gap-2 py-1"
           onSubmit={(event) => {
             event.preventDefault();
             commit();
@@ -55,7 +56,7 @@ export function SeedPlate({
         >
           <input
             ref={inputRef}
-            className="input-seed w-[168px]"
+            className="input-seed w-[168px] min-w-0 text-[16px]"
             value={draft}
             maxLength={32}
             spellCheck={false}
@@ -63,29 +64,32 @@ export function SeedPlate({
             onBlur={commit}
             onKeyDown={(event) => {
               if (event.key === 'Escape') {
+                // Only this field: the panel behind it also listens.
+                event.preventDefault();
                 setDraft(seed);
                 setEditing(false);
               }
             }}
-            aria-label={t('action.useSeed')}
+            aria-label={t('hud.editSeed')}
           />
-          <button type="submit" className="btn btn-ghost px-3 py-2 text-[11px]" disabled={busy}>
+          <button type="submit" className="btn btn-ghost min-h-9 shrink-0 px-3 py-1 text-[11px]" disabled={busy}>
             {t('action.useSeed')}
           </button>
         </form>
       ) : (
         <button
           type="button"
-          className="u-mono text-[15px] tracking-[0.2em] transition-colors hover:text-(--leader)"
+          className="u-mono flex min-h-11 min-w-0 items-center gap-2 text-[15px] tracking-[0.12em] transition-colors hover:text-(--leader)"
           onClick={() => setEditing(true)}
-          title={t('action.useSeed')}
+          title={t('hud.editSeed')}
         >
-          {seed}
+          <span className="truncate">{seed}</span>
+          <span className="text-(--color-dim)"><Icon name="pencil" size={14} /></span>
         </button>
       )}
       <button
         type="button"
-        className="u-label shrink-0 border-l border-(--color-rule) pl-3 transition-colors hover:text-(--color-bone)"
+        className={`u-label min-h-11 shrink-0 border-l border-(--color-rule) pl-3 tracking-[0.1em] transition-colors hover:text-(--color-bone) ${editing ? 'compact:hidden' : ''}`}
         onClick={onCopyLink}
       >
         {copied ? t('action.copied') : t('action.copyLink')}

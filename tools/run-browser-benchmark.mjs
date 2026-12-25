@@ -200,6 +200,8 @@ async function main() {
   const lifecycle=args.has('apex-lifecycle')
     ? await (await import('./check-apex-lifecycle.mjs')).checkApexLifecycle(page,browser,downloadDir,{
       evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl,
+      // Fewer rounds only when the export part is what is being checked.
+      rounds:Math.max(3,Number(args.get('lifecycle-rounds')??8)),
     }) : null;
   await page.call('HeapProfiler.collectGarbage').catch(() => undefined);
   await delay(500);
@@ -486,7 +488,7 @@ async function runUiExport(cdp, options) {
 async function selectGenre(cdp, genre) {
   const opened = await evaluate(cdp, `(() => {
     const button = Array.from(document.querySelectorAll('button')).find((item) =>
-      /^(mix|mezcla)$/i.test(item.getAttribute('aria-label') || '')
+      /^(settings|ajustes)$/i.test(item.getAttribute('aria-label') || '')
     );
     if (!button) return false;
     if (button.getAttribute('aria-expanded') !== 'true') button.click();
@@ -495,10 +497,10 @@ async function selectGenre(cdp, genre) {
   if (!opened) throw new Error('Could not open the real audio settings panel.');
   await delay(100);
 
-  const current = await evaluate(cdp, `document.querySelector('select')?.value ?? null`);
+  const current = await evaluate(cdp, `document.getElementById('audio-genre')?.value ?? null`);
   if (current === genre) {
     await evaluate(cdp, `(() => {
-      const select = document.querySelector('select');
+      const select = document.getElementById('audio-genre');
       if (!select) return false;
       select.value = select.value === 'dnb' ? 'kids' : 'dnb';
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -508,7 +510,7 @@ async function selectGenre(cdp, genre) {
   }
 
   const selected = await evaluate(cdp, `(() => {
-    const select = document.querySelector('select');
+    const select = document.getElementById('audio-genre');
     if (!select) return null;
     select.value = ${JSON.stringify(genre)};
     select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -516,7 +518,7 @@ async function selectGenre(cdp, genre) {
   })()`);
   await delay(150);
   const persisted = await evaluate(cdp, `(() => {
-    const select = document.querySelector('select');
+    const select = document.getElementById('audio-genre');
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem('canicarrera.audio.v1') || 'null'); } catch {}
     return { selected: select?.value ?? null, storedGenre: stored?.genre ?? null };

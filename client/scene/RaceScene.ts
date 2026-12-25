@@ -138,17 +138,6 @@ function graphCourseS(graph: TrackGraph, marble: { edgeId: string; localS: numbe
   return offset + marble.localS;
 }
 
-const SECTION_LABELS: Record<string, string> = {
-  ramp: 'Recta',
-  sweep: 'Curva larga',
-  chicane: 'Chicana',
-  spiral: 'Espiral',
-  plunge: 'Caída',
-  roller: 'Rizos',
-  hairpin: 'Horquilla',
-  runout: 'Recta final',
-};
-
 export class RaceScene {
   readonly renderer: WebGLRenderer;
   readonly scene = new Scene();
@@ -1331,7 +1320,7 @@ export class RaceScene {
     const second = standings[1];
     let section: string | null = null;
     for (const landmark of track.landmarks) {
-      if (landmark.s <= leader.s) section = SECTION_LABELS[landmark.kind] ?? null;
+      if (landmark.s <= leader.s) section = STRINGS[this.broadcastLanguage][`hud.section.${landmark.kind}`];
     }
 
     return {

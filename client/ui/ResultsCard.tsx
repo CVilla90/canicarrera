@@ -2,6 +2,7 @@ import type { RaceMetrics } from '@shared/spec.ts';
 import type { StandingRow } from '../scene/RaceScene.ts';
 import type { Translate } from '../i18n.ts';
 import { formatFinish } from '../lib/format.ts';
+import { Panel } from './Panel.tsx';
 
 /**
  * The post-race card.
@@ -16,7 +17,9 @@ export function ResultsCard({
   t,
   onExport,
   onNewRace,
+  onChooseMap,
   onReplay,
+  onClose,
   autoNext,
   autoNextRemaining,
   onToggleAutoNext,
@@ -27,7 +30,9 @@ export function ResultsCard({
   t: Translate;
   onExport: () => void;
   onNewRace: () => void;
+  onChooseMap: () => void;
   onReplay: () => void;
+  onClose: () => void;
   autoNext: boolean;
   autoNextRemaining: number | null;
   onToggleAutoNext: () => void;
@@ -37,10 +42,29 @@ export function ResultsCard({
   const rest = standings.slice(3);
 
   return (
-    <div className="scroll-thin slab animate-rise max-h-[calc(100dvh-2rem)] w-[min(92vw,430px)] overflow-y-auto px-4 py-4 sm:px-5 sm:py-5">
-      <h2 className="u-label">{t('results.title')}</h2>
-
-      <ol className="mt-3 space-y-2">
+    <Panel
+      title={t('results.title')}
+      width={460}
+      onClose={onClose}
+      closeLabel={t('action.close')}
+      footer={
+        <div className="grid grid-cols-3 gap-2 sideways:grid-cols-[1.7fr_1fr_1fr_1fr]">
+          <button type="button" className="btn btn-primary col-span-3 px-2 sideways:col-span-1" onClick={onExport} disabled={busy}>
+            {t('action.export')}
+          </button>
+          <button type="button" className="btn px-2" onClick={onReplay} disabled={busy}>
+            {t('action.replay')}
+          </button>
+          <button type="button" className="btn px-2" onClick={onChooseMap} disabled={busy} title={t('action.chooseMap')}>
+            {t('action.mapShort')}
+          </button>
+          <button type="button" className="btn px-2" onClick={onNewRace} disabled={busy} title={t('action.new')}>
+            {t('action.newShort')}
+          </button>
+        </div>
+      }
+    >
+      <ol className="space-y-1.5">
         {podium.map((row, index) => (
           <li key={row.id} className="flex items-baseline gap-3">
             <span
@@ -54,7 +78,7 @@ export function ResultsCard({
               style={{ background: row.color, boxShadow: `0 0 10px ${row.color}` }}
             />
             <span
-              className={`u-narrow flex-1 uppercase ${index === 0 ? 'text-[26px] font-extrabold' : 'text-[19px] font-semibold'}`}
+              className={`u-narrow flex-1 uppercase ${index === 0 ? 'text-[26px] leading-tight font-extrabold' : 'text-[19px] leading-tight font-semibold'}`}
               style={index === 0 ? { color: row.color } : undefined}
             >
               {row.name}
@@ -67,16 +91,16 @@ export function ResultsCard({
       </ol>
 
       {rest.length > 0 && (
-        <ol className="scroll-thin mt-3 max-h-[152px] space-y-1 overflow-y-auto border-t border-(--color-rule) pt-3">
+        <ol start={4} className="mt-3 space-y-1 border-t border-(--color-rule) pt-3">
           {rest.map((row, index) => (
             <li key={row.id} className="flex items-baseline gap-3">
-              <span className="u-mono w-5 text-[11px] text-(--color-dim)">{index + 4}</span>
+              <span className="u-mono w-5 text-[12px] text-(--color-dim)">{index + 4}</span>
               <span
                 className="h-1.5 w-1.5 shrink-0 rounded-full"
                 style={{ background: row.color }}
               />
-              <span className="u-narrow flex-1 text-[14px] uppercase">{row.name}</span>
-              <span className="u-mono text-[11px] text-(--color-dim)">
+              <span className="u-narrow flex-1 text-[14px] leading-snug uppercase">{row.name}</span>
+              <span className="u-mono text-[12px] text-(--color-dim)">
                 {row.finished ? formatFinish(row.finishTime) : t('results.dnf')}
               </span>
             </li>
@@ -84,7 +108,7 @@ export function ResultsCard({
         </ol>
       )}
 
-      <dl className="mt-4 grid grid-cols-3 gap-2 border-t border-(--color-rule) pt-3">
+      <dl className="mt-3 grid grid-cols-3 gap-2 border-t border-(--color-rule) pt-3">
         <Stat label={t('results.duration')} value={`${metrics.duration.toFixed(1)} s`} />
         <Stat label={t('results.margin')} value={`${metrics.finishMargin.toFixed(2)} s`} />
         <Stat label={t('results.changes')} value={String(metrics.leadChanges)} />
@@ -92,7 +116,7 @@ export function ResultsCard({
 
       <button
         type="button"
-        className="mt-4 flex w-full items-center justify-between border-y border-(--color-rule) py-2.5 text-left"
+        className="mt-3 flex min-h-11 w-full items-center justify-between gap-3 border-t border-(--color-rule) pt-2 text-left"
         onClick={onToggleAutoNext}
         aria-pressed={autoNext}
       >
@@ -104,30 +128,18 @@ export function ResultsCard({
           {autoNextRemaining !== null
             ? t('action.autoNextIn', { seconds: autoNextRemaining })
             : autoNext
-              ? t('action.autoNextOn')
-              : t('action.autoNextOff')}
+              ? t('action.on')
+              : t('action.off')}
         </span>
       </button>
-
-      <div className="mt-5 flex flex-wrap gap-2">
-        <button type="button" className="btn btn-primary flex-1" onClick={onExport} disabled={busy}>
-          {t('action.export')}
-        </button>
-        <button type="button" className="btn" onClick={onReplay} disabled={busy}>
-          {t('action.replay')}
-        </button>
-        <button type="button" className="btn" onClick={onNewRace} disabled={busy}>
-          {t('action.newShort')}
-        </button>
-      </div>
-    </div>
+    </Panel>
   );
 }
 
 function Stat({ label, value }: { label: string; value: string }): React.ReactElement {
   return (
-    <div>
-      <dt className="u-label">{label}</dt>
+    <div className="flex flex-col justify-between">
+      <dt className="u-label leading-snug tracking-[0.08em]">{label}</dt>
       <dd className="u-mono mt-0.5 text-[15px]">{value}</dd>
     </div>
   );

@@ -25,7 +25,13 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     })()`);
     assert.ok(found,`Missing enabled button: ${pattern}`);await delay(100);
   };
+  const world=()=>evaluate(page,`document.querySelector('input[name="race-world"]:checked').value`);
   const select=async (id,value)=>{
+    // The worlds are pictures over radio buttons; the rest are native lists.
+    if(id==='race-world') {
+      await evaluate(page,`(() => {const e=document.querySelector('input[name="race-world"][value="'+${JSON.stringify(value)}+'"]');if(!e)throw Error('Missing world');e.click();})()`);
+      await delay(80);assert.equal(await world(),value);return;
+    }
     await evaluate(page,`(() => {const e=document.getElementById(${JSON.stringify(id)});if(!e)throw Error('Missing select');e.value=${JSON.stringify(value)};e.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await delay(80);
   };
@@ -108,7 +114,7 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
       assert.equal(configured.spec.generator,7);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
       passed(`${width}px setup: GP default, explicit Random/legacy choices, Cancel, and configured start`);
       await click('nueva carrera|new race');
-      assert.deepEqual(await evaluate(page,`[...document.getElementById('race-world').options].map(o=>o.value)`),['','space','jungla','selvaoscura','desierto','glaciar','magma','grandprix']);
+      assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('input[name="race-world"]')].map(o=>o.value)`),['','space','selvaoscura','jungla','desierto','glaciar','magma','grandprix']);
       await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','rock');
       const beforeBranch=(await state()).spec.seed;await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(beforeBranch)} && window.__canicarrera?.isRunning`,120000,'configured public branch');
@@ -127,6 +133,12 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(oldSeed)} && window.__canicarrera?.isRunning`,120000,'one-click random race');
     assert.equal(await evaluate(page,`Boolean(document.getElementById('race-world'))`),false);
     passed('Auto Next on keeps New Race as one-click random generation');
+    await click('^elegir mapa$|^choose map$');
+    await waitFor(page,`Boolean(document.getElementById('race-world'))`,10000,'map menu with Auto Next on');
+    assert.ok(await evaluate(page,`[...document.querySelectorAll('input[name="race-world"] ~ img')].every(i=>i.complete&&i.naturalWidth>0)`));
+    await evaluate(page,`window.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',cancelable:true}))`);await delay(150);
+    assert.equal(await evaluate(page,`Boolean(document.getElementById('race-world'))`),false);
+    passed('Choose Map opens the setup with Auto Next on, with its pictures, and Escape closes it');
     const beforeFailure=await state();
     await evaluate(page,`(() => {const original=window.fetch;window.fetch=async(...args)=>{
       if(String(args[0])==='/api/race'){window.fetch=original;return new Response(JSON.stringify({error:'race_unavailable'}),{status:422,headers:{'content-type':'application/json'}});}return original(...args);};})()`);

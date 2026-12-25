@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import type { MusicGenre } from '@shared/audio/score.ts';
 import type { PaletteName } from '@shared/spec.ts';
@@ -10,7 +10,9 @@ import {
   normaliseBillboard,
   type BillboardConfig,
 } from '../billboard.ts';
-import type { Translate } from '../i18n.ts';
+import type { StringKey, Translate } from '../i18n.ts';
+import { Icon } from './Icons.tsx';
+import { Panel } from './Panel.tsx';
 
 export interface RaceSetupSelection {
   palette?: PaletteName;
@@ -20,6 +22,17 @@ export interface RaceSetupSelection {
 }
 
 export type MusicChoice = MusicGenre | 'random';
+
+/** Every world the setup offers. The pictures are frames of the real maps. */
+const WORLDS: readonly { id: PaletteName; name: StringKey }[] = [
+  { id: 'space', name: 'setup.world.space' },
+  { id: 'selvaoscura', name: 'setup.world.selvaoscura' },
+  { id: 'jungla', name: 'setup.world.jungla' },
+  { id: 'desierto', name: 'setup.world.desierto' },
+  { id: 'glaciar', name: 'setup.world.glaciar' },
+  { id: 'magma', name: 'setup.world.magma' },
+  { id: 'grandprix', name: 'setup.world.grandPrix' },
+];
 
 /**
  * Manual race setup stays deliberately small: these are constraints the
@@ -48,48 +61,57 @@ export function RaceSetupPanel({
   const [boardColor, setBoardColor] = useState<string>(DEFAULT_BILLBOARD.boardColor);
   const [fontColor, setFontColor] = useState<string>(DEFAULT_BILLBOARD.fontColor);
 
-  useEffect(() => {
-    const onKeyDown = (event: KeyboardEvent): void => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [onClose]);
+  const chooseWorld = (value: PaletteName | ''): void => {
+    setPalette(value);
+    if (!trackChosen) setArchetype(value === 'grandprix' || value === 'desierto' ? 'circuito' : '');
+  };
+
+  const start = (): void =>
+    onStart({
+      palette: palette || undefined,
+      archetype: archetype || undefined,
+      music,
+      billboard: billboardEnabled
+        ? normaliseBillboard({ text: billboardText, frameColor, boardColor, fontColor })
+        : null,
+    });
 
   return (
-    <section
-      className="slab scroll-thin max-h-[calc(100dvh-2rem)] w-[min(92vw,460px)] overflow-y-auto px-4 py-4 sm:px-5 sm:py-5"
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="race-setup-title"
+    <Panel
+      title={t('setup.title')}
+      big
+      modal
+      width={600}
+      onClose={onClose}
+      closeLabel={t('action.close')}
+      footer={
+        <div className="flex gap-2">
+          <button type="button" className="btn flex-1" onClick={onClose}>
+            {t('action.cancel')}
+          </button>
+          <button
+            type="button"
+            className="btn btn-primary flex-[1.6]"
+            onClick={start}
+            disabled={billboardEnabled && billboardText.trim().length === 0}
+          >
+            {t('setup.start')}
+          </button>
+        </div>
+      }
     >
-      <h2 id="race-setup-title" className="u-narrow text-[22px] font-extrabold uppercase">
-        {t('setup.title')}
-      </h2>
-      <p className="mt-1.5 text-[12px] leading-relaxed text-(--color-dim)">
-        {t('setup.note')}
-      </p>
+      <fieldset id="race-world">
+        <legend className="u-label">{t('setup.world')}</legend>
+        <div className="mt-2 grid grid-cols-4 gap-1.5 roomy:gap-2 sideways:grid-cols-8">
+          <WorldCard id="" name={t('setup.random')} selected={palette === ''} onSelect={chooseWorld} />
+          {WORLDS.map((world) => (
+            <WorldCard key={world.id} id={world.id} name={t(world.name)}
+              selected={palette === world.id} onSelect={chooseWorld} />
+          ))}
+        </div>
+      </fieldset>
 
-      <div className="mt-5 space-y-4">
-        <SetupSelect
-          id="race-world"
-          label={t('setup.world')}
-          value={palette}
-          onChange={(value) => {
-            setPalette(value as PaletteName | '');
-            if (!trackChosen) setArchetype(value === 'grandprix' || value === 'desierto' ? 'circuito' : '');
-          }}
-        >
-          <option value="">{t('setup.random')}</option>
-            <option value="space">{t('setup.world.space')}</option>
-            <option value="jungla">{t('setup.world.jungla')}</option>
-            <option value="selvaoscura">{t('setup.world.selvaoscura')}</option>
-            <option value="desierto">{t('setup.world.desierto')}</option>
-            <option value="glaciar">{t('setup.world.glaciar')}</option>
-            <option value="magma">{t('setup.world.magma')}</option>
-            <option value="grandprix">{t('setup.world.grandPrix')}</option>
-        </SetupSelect>
-
+      <div className="mt-4 grid gap-4 sm:grid-cols-2">
         <SetupSelect
           id="race-track"
           label={t('setup.track')}
@@ -124,11 +146,11 @@ export function RaceSetupPanel({
           </optgroup>
         </SetupSelect>
 
-        <section className="border border-(--color-rule) bg-black/15 px-3 py-3">
+        <section className="border border-(--color-rule) bg-black/15 px-3 py-3 sm:col-span-2">
           <div className="flex items-center justify-between gap-4">
             <div>
               <h3 className="u-label text-(--color-bone)">{t('setup.billboard')}</h3>
-              <p className="mt-1 text-[11px] leading-relaxed text-(--color-dim)">
+              <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">
                 {t('setup.billboard.note')}
               </p>
             </div>
@@ -138,7 +160,7 @@ export function RaceSetupPanel({
               aria-checked={billboardEnabled}
               aria-label={t('setup.billboard.toggle')}
               onClick={() => setBillboardEnabled((enabled) => !enabled)}
-              className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors ${
+              className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] ${
                 billboardEnabled
                   ? 'border-(--leader) bg-(--leader)'
                   : 'border-(--color-rule) bg-(--color-ink)'
@@ -158,7 +180,7 @@ export function RaceSetupPanel({
               <label htmlFor="race-billboard-text" className="block">
                 <span className="flex items-center justify-between gap-3">
                   <span className="u-label">{t('setup.billboard.text')}</span>
-                  <span className="u-mono text-[10px] text-(--color-dim)">
+                  <span className="u-mono text-[11px] text-(--color-dim)">
                     {t('setup.billboard.characters', {
                       count: Array.from(billboardText).length,
                       limit: BILLBOARD_TEXT_MAX_LENGTH,
@@ -203,34 +225,46 @@ export function RaceSetupPanel({
         </section>
       </div>
 
-      <div className="mt-6 flex gap-2">
-        <button type="button" className="btn flex-1" onClick={onClose}>
-          {t('action.cancel')}
-        </button>
-        <button
-          type="button"
-          className="btn btn-primary flex-1"
-          onClick={() =>
-            onStart({
-              palette: palette || undefined,
-              archetype: archetype || undefined,
-              music,
-              billboard: billboardEnabled
-                ? normaliseBillboard({
-                    text: billboardText,
-                    frameColor,
-                    boardColor,
-                    fontColor,
-                  })
-                : null,
-            })
-          }
-          disabled={billboardEnabled && billboardText.trim().length === 0}
-        >
-          {t('setup.start')}
-        </button>
-      </div>
-    </section>
+      <p className="mt-4 text-[12px] leading-snug text-(--color-dim)">{t('setup.note')}</p>
+    </Panel>
+  );
+}
+
+/**
+ * One world, as a picture to press.
+ *
+ * Real radio buttons underneath: arrow keys, screen readers and "one of these"
+ * come with them. A list of names asked people to guess what "Magma" looks like.
+ */
+function WorldCard({ id, name, selected, onSelect }: {
+  id: PaletteName | '';
+  name: string;
+  selected: boolean;
+  onSelect: (id: PaletteName | '') => void;
+}): React.ReactElement {
+  return (
+    <label
+      className={`relative cursor-pointer overflow-hidden rounded-[3px] border bg-(--color-ink) transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-(--leader) ${
+        selected ? 'border-(--leader)' : 'border-(--color-rule) hover:border-(--color-dim)'
+      }`}
+    >
+      <input type="radio" name="race-world" value={id} checked={selected}
+        onChange={() => onSelect(id)} className="sr-only" />
+      {id ? (
+        <img src={`/worlds/${id}.webp`} alt="" width={320} height={180} draggable={false}
+          className={`aspect-[4/3] w-full object-cover transition-opacity roomy:aspect-video ${selected ? '' : 'opacity-75'}`} />
+      ) : (
+        <span className={`flex aspect-[4/3] w-full items-center justify-center roomy:aspect-video ${selected ? 'text-(--leader)' : 'text-(--color-dim)'}`}>
+          <Icon name="dice" size={30} />
+        </span>
+      )}
+      <span
+        className="u-narrow flex min-h-8 items-center justify-center px-1 py-1 text-center text-[13px] leading-[1.1] font-semibold"
+        style={selected ? { background: 'var(--leader)', color: 'var(--color-ink)' } : undefined}
+      >
+        {name}
+      </span>
+    </label>
   );
 }
 
@@ -247,7 +281,7 @@ function ColorChoice({
 }): React.ReactElement {
   return (
     <label htmlFor={id} className="min-w-0 text-center">
-      <span className="u-label block min-h-7 leading-[1.35]">{label}</span>
+      <span className="u-label block">{label}</span>
       <input
         id={id}
         type="color"
@@ -255,9 +289,6 @@ function ColorChoice({
         onChange={(event) => onChange(event.target.value)}
         className="mt-1.5 h-10 w-full cursor-pointer rounded-[3px] border border-(--color-rule) bg-(--color-ink) p-1"
       />
-      <span className="u-mono mt-1 block truncate text-[9px] text-(--color-dim)">
-        {value.toUpperCase()}
-      </span>
     </label>
   );
 }
@@ -280,7 +311,6 @@ function SetupSelect({
       <span className="u-label block">{label}</span>
       <select
         id={id}
-        autoFocus={id === 'race-world'}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         className="mt-1.5 w-full rounded-[3px] border border-(--color-rule) bg-(--color-ink) px-3 py-3 text-(--color-bone)"

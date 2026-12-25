@@ -39,7 +39,7 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
   };
   const draw = (time: number, sample: BroadcastSample, timeline: BroadcastTimeline, caption?: string): void => {
     context.clearRect(0, 0, 1024, 512);
-    context.fillStyle = 'rgba(7, 16, 20, 0.84)';
+    context.fillStyle = 'rgba(7, 16, 20, 0.95)';
     context.beginPath(); context.roundRect(0, 0, 1024, 512, 44); context.fill();
     context.fillStyle = '#f5bd42'; context.fillRect(0, 0, 1024, 12);
     context.fillStyle = '#fff8e7'; context.textBaseline = 'middle';

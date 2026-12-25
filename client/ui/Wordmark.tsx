@@ -13,29 +13,34 @@ export function Wordmark({
   snapshot,
   archetype,
   t,
-  lang,
   onToggleLang,
 }: {
   snapshot: SceneSnapshot | null;
   archetype: string | null;
   t: Translate;
-  lang: string;
   onToggleLang: () => void;
 }): React.ReactElement {
   const clock = formatClock(Math.max(0, snapshot?.raceTime ?? 0));
   return (
     <div className="slab flex items-stretch">
-      <div className="px-3 py-2.5 sm:px-4 sm:py-3">
+      <div className="px-3 py-2.5 roomy:px-4 roomy:py-3">
         {/* Smaller on a phone. This and the timing tower share the top row, and
             at 390 px the full-size wordmark does not leave room for both. */}
-        <h1 className="u-wide text-[15px] leading-none font-extrabold italic tracking-[0.06em] sm:text-[19px] sm:tracking-[0.14em]">
+        <h1 className="u-wide text-[15px] leading-none font-extrabold italic tracking-[0.06em] roomy:text-[19px] roomy:tracking-[0.14em]">
           CANICA<span style={{ color: 'var(--leader)' }}>RRERA</span>
         </h1>
         <p className="u-label mt-1.5">
-          {archetype ?? t('app.tagline')}
-          {snapshot?.section ? ` · ${snapshot.section}` : ''}
+          {/* A phone has room for one of the two, and the section is the one
+              that changes. */}
+          <span className={snapshot?.section ? 'compact:hidden' : ''}>{archetype ?? t('app.tagline')}</span>
+          {snapshot?.section && (
+            <>
+              <span className="compact:hidden"> · </span>
+              {snapshot.section}
+            </>
+          )}
         </p>
-        <div className="u-mono mt-1.5 text-[15px] leading-none text-(--color-flag) sm:mt-2 sm:text-[17px]">
+        <div className="u-mono mt-1.5 text-[15px] leading-none text-(--color-flag) roomy:mt-2 roomy:text-[17px]">
           {clock}
           {/* Only seconds get a unit. "1:03.0 s" is not a thing. */}
           {!clock.includes(':') && <span className="ml-1 text-[11px] text-(--color-dim)">s</span>}
@@ -44,8 +49,9 @@ export function Wordmark({
       <button
         type="button"
         onClick={onToggleLang}
-        className="u-label border-l border-(--color-rule) px-2 transition-colors hover:text-(--color-bone) sm:px-3"
-        aria-label={lang === 'es' ? 'Switch to English' : 'Cambiar a español'}
+        className="u-label min-w-11 border-l border-(--color-rule) px-3 transition-colors hover:text-(--color-bone) compact:hidden"
+        aria-label={t('app.switchLanguage')}
+        title={t('app.switchLanguage')}
       >
         {t('app.langToggle')}
       </button>

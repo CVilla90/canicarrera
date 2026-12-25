@@ -62,7 +62,8 @@ export interface Capability {
   postFX: boolean;
   benchmark: Benchmark | null;
   /** Spanish, shown to the user when it matters. */
-  note: string | null;
+  /** A limit worth telling the person about. The words are in `i18n.ts`. */
+  note: 'unsupported' | 'lowOnly' | 'slow' | 'software' | null;
 }
 
 // v2: measurements became relative to a known baseline preset.
@@ -318,7 +319,7 @@ export async function probeCapability(
       supported: [],
       postFX,
       benchmark: null,
-      note: 'Tu navegador no puede generar video todavía. Puedes ver la carrera y copiar el enlace para exportarla desde Chrome, Edge o Safari.',
+      note: 'unsupported',
     };
   }
 
@@ -342,13 +343,13 @@ export async function probeCapability(
 
   const tier = tierFor(webCodecs, hardware, benchmark?.pipelineFps ?? 0);
 
-  let note: string | null = null;
+  let note: Capability['note'] = null;
   if (!postFX) {
-    note = 'Tu GPU no admite los efectos avanzados, así que solo está disponible la calidad Baja. El video se exporta igual.';
+    note = 'lowOnly';
   } else if (tier === 'C') {
-    note = 'Tu equipo puede exportar, pero despacio. Prueba 720p30 primero.';
+    note = 'slow';
   } else if (!hardware) {
-    note = 'Tu navegador está codificando por software. Funciona, pero tarda más.';
+    note = 'software';
   }
 
   return { tier, webCodecs, codec, hardwareAccelerated: hardware, supported, postFX, benchmark, note };

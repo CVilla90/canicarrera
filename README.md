@@ -149,7 +149,7 @@ for replay; new creation presents a single Space world.
 
 When Auto Next Race is enabled, New Race remains a one-click curated random
 race. When it is disabled, New Race opens a compact setup panel for world,
-track type, and soundtrack. Grand Prix is a selectable F1-inspired surface
+track type, and soundtrack. **Choose map** opens that panel at any time. Grand Prix is a selectable F1-inspired surface
 world, and all seven implemented soundtrack profiles can be selected directly.
 
 ## Video attribution and billboards

@@ -20,7 +20,7 @@
   --color-ink: #05070d;
   --color-slab: #080c14;
   --color-bone: #f2efe6;
-  --color-dim: #79839a;
+  --color-dim: #97a1b7;
   --color-flag: #ffc53d;
   --color-rule: rgba(242, 239, 230, 0.14);
 
@@ -32,14 +32,51 @@
   /* Overwritten from JS with the leader's marble colour. */
   --leader: #f2efe6;
   --safe: 22px;
+  /* From the title-safe frame to the controls inside it. */
+  --pad: 14px;
+  /* A notch or a rounded corner can need more room than the frame gives. */
+  --safe-t: max(var(--safe), env(safe-area-inset-top));
+  --safe-r: max(var(--safe), env(safe-area-inset-right));
+  --safe-b: max(var(--safe), env(safe-area-inset-bottom));
+  --safe-l: max(var(--safe), env(safe-area-inset-left));
 }
 
-@media (max-width: 640px) {
-  :root {
-    --safe: 12px;
+/*
+ * Two layouts, and width alone does not separate them: a phone on its side is
+ * 844 px wide and only 390 px tall. `compact` is a phone either way up.
+ */
+@custom-variant compact {
+  @media (max-width: 639.98px), (max-height: 479.98px) {
+    @slot;
   }
 }
 
+@custom-variant roomy {
+  @media (min-width: 640px) and (min-height: 480px) {
+    @slot;
+  }
+}
+
+/* A phone on its side: no height to spare, width to spend. */
+@custom-variant sideways {
+  @media (min-width: 560px) and (max-height: 479.98px) {
+    @slot;
+  }
+}
+
+@media (max-width: 639.98px), (max-height: 479.98px) {
+  :root {
+    --safe: 10px;
+    --pad: 8px;
+  }
+}
+
+/*
+ * Everything below lives in a layer. Unlayered rules beat every Tailwind
+ * utility, so `button { font: inherit }` used to cancel each `text-[11px]` on a
+ * button, and `.btn` each `px-3`.
+ */
+@layer base {
 * {
   box-sizing: border-box;
 }
@@ -74,6 +111,9 @@ button {
   outline-offset: 3px;
 }
 
+}
+
+@layer components {
 /* ---------------------------------------------------------------- type */
 
 .u-wide {
@@ -87,9 +127,9 @@ button {
 
 .u-label {
   font-stretch: 82%;
-  font-size: 10px;
+  font-size: 11px;
   font-weight: 600;
-  letter-spacing: 0.22em;
+  letter-spacing: 0.15em;
   text-transform: uppercase;
   color: var(--color-dim);
 }
@@ -122,7 +162,7 @@ button {
    page's only structural decoration, and it doubles as the export viewport. */
 .safe-frame {
   position: fixed;
-  inset: var(--safe);
+  inset: var(--safe-t) var(--safe-r) var(--safe-b) var(--safe-l);
   pointer-events: none;
   z-index: 5;
 }
@@ -141,16 +181,18 @@ button {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
-  padding: 13px 22px;
+  gap: 9px;
+  min-height: 44px;
+  padding: 10px 16px;
   border: 1px solid var(--color-rule);
   border-radius: 3px;
   background: color-mix(in srgb, var(--color-slab) 88%, transparent);
   backdrop-filter: blur(14px);
   font-stretch: 88%;
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
+  line-height: 1.2;
   text-transform: uppercase;
   transition:
     border-color 0.18s,
@@ -190,6 +232,22 @@ button {
   /* Quiet, but still readable over grass and leaves. */
   background: color-mix(in srgb, var(--color-slab) 64%, transparent);
   backdrop-filter: none;
+}
+
+/* A quiet control inside a panel. Bigger under a finger than under a mouse. */
+.tap {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 36px;
+  min-height: 36px;
+}
+
+@media (pointer: coarse) {
+  .tap {
+    min-width: 44px;
+    min-height: 44px;
+  }
 }
 
 .input-seed {
@@ -297,6 +355,13 @@ button {
   animation: sweep 1.4s linear infinite;
 }
 
+/* Scrollbars that belong to the panel instead of the operating system. */
+.scroll-thin {
+  scrollbar-width: thin;
+  scrollbar-color: var(--color-rule) transparent;
+}
+}
+
 @media (prefers-reduced-motion: reduce) {
   .animate-rise,
   .animate-sweep {
@@ -305,10 +370,4 @@ button {
   * {
     transition-duration: 0.01ms !important;
   }
-}
-
-/* Thin scrollbars inside the results list, where content can overflow. */
-.scroll-thin {
-  scrollbar-width: thin;
-  scrollbar-color: var(--color-rule) transparent;
 }

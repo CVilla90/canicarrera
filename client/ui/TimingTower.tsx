@@ -3,6 +3,7 @@ import { useState } from 'react';
 import type { SceneSnapshot } from '../scene/RaceScene.ts';
 import type { Translate } from '../i18n.ts';
 import { formatFinish } from '../lib/format.ts';
+import { Icon } from './Icons.tsx';
 
 /**
  * The timing tower.
@@ -35,7 +36,7 @@ export function TimingTower({
   // rotating a phone mid-race should not throw away a choice the user made, and
   // on iOS the URL bar sliding away fires resize constantly.
   const [open, setOpen] = useState(
-    () => typeof window === 'undefined' || window.innerWidth >= 640,
+    () => typeof window === 'undefined' || (window.innerWidth >= 640 && window.innerHeight >= 480),
   );
 
   const rows = open ? snapshot.standings : snapshot.standings.slice(0, 1);
@@ -47,11 +48,11 @@ export function TimingTower({
     // twenty pixels — measured in a 390 px iframe, which is the only way to see
     // mobile layout in this project's automation browser.
     <div
-      className={`slab slab-quiet overflow-hidden sm:w-[196px] ${open ? 'w-[142px]' : 'w-[108px]'}`}
+      className={`slab slab-quiet overflow-hidden roomy:w-[196px] ${open ? 'w-[142px]' : 'w-[108px]'}`}
     >
       <ol
-        className="scroll-thin max-h-[min(46vh,260px)] overflow-y-auto py-1"
-        aria-label={t('results.title')}
+        className="scroll-thin max-h-[min(46vh,320px)] overflow-y-auto py-1"
+        aria-label={t('hud.standings')}
       >
         {rows.map((row, index) => (
           <li
@@ -70,9 +71,10 @@ export function TimingTower({
             {/* During the race the position bar carries progress without
                 covering the view with eight constantly-changing percentages.
                 Once a marble finishes, its time is useful race information and
-                earns the third column. */}
+                earns the third column. Not on a phone: this column is so narrow
+                there that the time would push the name out. */}
             {row.finished && (
-              <span className="u-mono text-[10px] text-(--color-flag)">
+              <span className="u-mono hidden text-[11px] text-(--color-flag) roomy:inline">
                 {formatFinish(row.finishTime)}
               </span>
             )}
@@ -86,13 +88,16 @@ export function TimingTower({
 
       <button
         type="button"
-        className="u-label flex w-full items-center justify-center gap-1.5 border-t border-(--color-rule) py-1.5 transition-colors hover:text-(--color-bone)"
+        className="tap u-label w-full gap-1 border-t border-(--color-rule) transition-colors hover:text-(--color-bone)"
         onClick={() => setOpen((value) => !value)}
         aria-expanded={open}
+        aria-label={open ? t('hud.standingsLess') : t('hud.standingsMore', { n: snapshot.standings.length })}
+        title={open ? t('hud.standingsLess') : t('hud.standingsMore', { n: snapshot.standings.length })}
       >
         {/* The count is the point of the collapsed state: it says there is more
             without spending the space to show it. */}
-        <span>{open ? '▴' : `▾ +${hidden}`}</span>
+        <Icon name={open ? 'up' : 'down'} size={15} />
+        {!open && <span>+{hidden}</span>}
       </button>
     </div>
   );

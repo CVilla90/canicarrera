@@ -1,8 +1,10 @@
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { isMusicGenre, MUSIC_GENRES, type MusicGenre } from '@shared/audio/score.ts';
 import type { AudioSettings } from '../audio/director.ts';
 import type { Translate } from '../i18n.ts';
+import { Icon } from './Icons.tsx';
+import { useEscape } from './Panel.tsx';
 
 /**
  * The sound control.
@@ -16,56 +18,87 @@ import type { Translate } from '../i18n.ts';
  * The button is also the **gesture** that unlocks the `AudioContext`. Browsers
  * refuse to make noise before a user acts, so nothing is created until this is
  * pressed — which is why sound ships off rather than merely muted.
+ *
+ * On a phone there is no room for a row per setting, so the same button opens
+ * one sheet from the bottom with everything in it: `extra` holds the graphics
+ * and language controls, which a larger window shows on their own. There the
+ * mixer opens beside the column: below it, a 720p window has no room left.
  */
 export function AudioPanel({
   settings,
   onChange,
+  extra,
   t,
 }: {
   settings: AudioSettings;
   onChange: (next: AudioSettings) => void;
+  extra: React.ReactNode;
   t: Translate;
 }): React.ReactElement {
   const [open, setOpen] = useState(false);
+  const close = useCallback(() => setOpen(false), []);
+  useEscape(open ? close : null);
 
   const set = (patch: Partial<AudioSettings>): void => onChange({ ...settings, ...patch });
 
+  const sound = settings.enabled ? t('audio.off') : t('audio.on');
+
   return (
-    <div className="slab slab-quiet relative">
-      <div className="flex items-stretch">
+    // Two siblings, not one box: a `.slab` blurs what is behind it, and that
+    // makes it the frame of any fixed child, so a sheet inside it could not
+    // reach the bottom of the screen.
+    <>
+      <div className="slab slab-quiet flex items-stretch">
         <button
           type="button"
-          className="u-label px-3 py-2.5 transition-colors hover:text-(--color-bone)"
+          className={`tap u-label gap-2 px-3 transition-colors hover:text-(--color-bone) ${settings.enabled ? 'text-(--color-bone)' : ''}`}
           onClick={() => set({ enabled: !settings.enabled })}
           aria-pressed={settings.enabled}
-          title={settings.enabled ? t('audio.off') : t('audio.on')}
+          aria-label={sound}
+          title={sound}
         >
-          <span aria-hidden="true" className="text-[13px]">
-            {settings.enabled ? '♪' : '✕'}
-          </span>
-          <span className="ml-2">{t('audio.label')}</span>
+          <Icon name={settings.enabled ? 'sound' : 'mute'} />
+          <span className="compact:hidden">{t('audio.label')}</span>
         </button>
         <button
           type="button"
-          className="u-label border-l border-(--color-rule) px-2.5 transition-colors hover:text-(--color-bone)"
+          className={`tap border-l border-(--color-rule) px-2.5 transition-colors hover:text-(--color-bone) ${open ? 'text-(--color-bone)' : 'text-(--color-dim)'}`}
           onClick={() => setOpen((value) => !value)}
           aria-expanded={open}
-          aria-label={t('audio.mix')}
+          aria-label={t('app.settings')}
+          title={t('app.settings')}
         >
-          {open ? '▾' : '▸'}
+          <Icon name="settings" />
         </button>
       </div>
 
       {open && (
-        <div className="border-t border-(--color-rule) px-3 py-3">
+        <button type="button" tabIndex={-1} aria-hidden="true" onClick={close}
+          className="fixed inset-0 cursor-default roomy:hidden" />
+      )}
+      {open && (
+        <div
+          role="group"
+          aria-label={t('app.settings')}
+          className="slab slab-quiet animate-rise scroll-thin w-[300px] overflow-y-auto px-3 py-3 roomy:absolute roomy:right-full roomy:bottom-0 roomy:mr-2 compact:fixed compact:right-(--safe-r) compact:bottom-(--safe-b) compact:max-h-[calc(100dvh-1.25rem)] compact:w-[min(calc(100vw-1.25rem),420px)] compact:px-4 compact:py-2"
+        >
+          <div className="mb-1 flex items-center justify-between roomy:hidden">
+            <span className="u-label text-(--color-bone)">{t('app.settings')}</span>
+            <button type="button" className="tap -mr-2 text-(--color-dim)" onClick={close}
+              aria-label={t('action.close')} title={t('action.close')}>
+              <Icon name="close" />
+            </button>
+          </div>
+          <div className="mb-2.5 space-y-2.5 roomy:hidden">{extra}</div>
           <label className="mb-2.5 flex items-center gap-2">
-            <span className="u-label w-[68px] shrink-0">{t('audio.genre')}</span>
+            <span className="u-label w-[76px] shrink-0 tracking-[0.1em]">{t('audio.genre')}</span>
             <select
+              id="audio-genre"
               value={settings.genre}
               onChange={(event) => {
                 if (isMusicGenre(event.target.value)) set({ genre: event.target.value });
               }}
-              className="min-w-0 flex-1 border border-(--color-rule) bg-(--color-ink) px-2 py-1 text-(--color-bone)"
+              className="min-h-10 min-w-0 flex-1 border border-(--color-rule) bg-(--color-ink) px-2 text-(--color-bone)"
               style={{ fontSize: '16px' }}
             >
               {MUSIC_GENRES.map((genre) => (
@@ -91,12 +124,12 @@ export function AudioPanel({
             value={settings.crowd}
             onChange={(crowd) => set({ crowd })}
           />
-          <p className="mt-2 text-[10.5px] leading-relaxed text-(--color-dim)">
+          <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">
             {t('audio.note')}
           </p>
         </div>
       )}
-    </div>
+    </>
   );
 }
 
@@ -129,8 +162,8 @@ function Slider({
   onChange: (value: number) => void;
 }): React.ReactElement {
   return (
-    <label className="mt-1.5 flex items-center gap-2 first:mt-0">
-      <span className="u-label w-[68px] shrink-0">{label}</span>
+    <label className="flex items-center gap-2">
+      <span className="u-label w-[76px] shrink-0 tracking-[0.1em]">{label}</span>
       <input
         type="range"
         min={0}
@@ -140,7 +173,7 @@ function Slider({
         onChange={(event) => onChange(Number(event.target.value))}
         // 16px is the iOS Safari zoom threshold for form controls, and a range
         // input under it makes the page zoom in and never zoom back out.
-        className="h-4 flex-1 accent-(--leader)"
+        className="h-8 min-w-0 flex-1 accent-(--leader)"
         style={{ fontSize: '16px' }}
       />
     </label>

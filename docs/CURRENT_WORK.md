@@ -1,5 +1,42 @@
 # Current work checkpoint
 
+## 2026-12-25 — menus and interface audited on desktop and phone
+
+The user asked for a review of the menus, the desktop and phone interfaces and the UI/UX,
+then a push and a redeploy. Every menu was photographed and measured (cut-off, covered,
+unnamed, too small to press, tiny text) at 1280x720, 820x1180, 844x390, 390x844, 360x640
+and 320x568, in Spanish and English.
+
+**Found and fixed**
+
+- **The map could not be chosen** without first turning Auto Next off, which is on by default.
+  There is now a "Choose map" button in the bottom bar and in the results. New Race keeps its rule.
+- Worlds are picked from **pictures** of the real maps, not from a list of names.
+- A phone on its side had buttons on top of the sound controls. It now has its own layout.
+- On a phone the language button could not be pressed: an invisible box lay over it.
+- New Race, Replay and Full screen still worked during an export and could spoil the file.
+- "Start race" and "Export" could sit below the edge of a short window. They now stay in sight.
+- The results could not be put away to see the finish. They close now, and stay closed.
+- The English version showed Spanish track, section and browser-limit texts.
+- Many sizes in the code did nothing: the base styles were outside the Tailwind layers and won
+  over every utility. They are in layers now.
+- Bigger press areas and text, more contrast, drawn icons instead of font characters, a sheet
+  with all settings on phones, notch-safe margins, Escape closes any menu, focus and screen
+  reader names, page language and title follow the chosen language.
+- The scoreboard in the picture is more solid: the Space sun shone through the leader's name.
+
+**Evidence.** Typecheck, **403/403 tests** and the production build pass. All 15 browser interface
+checks pass (setup at 1280 and 320 px, links, offline fallback, Auto Next, Choose Map), with a real
+1080p30 export through the menus: 3,361 frames, 112 s, H.264 and AAC. A second real export with
+Auto Next on kept its race while Escape and the other buttons were pressed.
+The lifecycle check passes all 12 steps through the new menus: cancel, drawing and setup errors,
+and a lost graphics context during an export all give the preview back; 104 world loads keep the
+GPU object counts level. After a lost context, Space and Dark Forest come back pixel for pixel.
+That check had gone stale (a renamed function, and counts taken after switching tiers); it now
+accepts `--lifecycle-rounds=3` for a faster run.
+
+**Not verified:** a physical phone, a screen reader, and a full High export.
+
 ## 2026-12-25 — Space rebuilt
 
 The user found Space boring and asked for it to be full of planets, moons, galaxies, black
@@ -24,11 +61,11 @@ in pictures on High, Mid and Low at 390x844. In 14 courses every great sight is 
 picture for at least 13% of the race. Median ms at 1920x1080: High 3.5 on the RTX 3070 Ti;
 Mid 9.1 and Low 4.3 on Intel Iris Xe (Jungle there: 19.4 and 5.5). Painting takes about 0.13 s.
 
-**Not verified yet:** GPU object counts after many loads, an MP4 export of the new Space,
-and a physical phone.
+Later the same day: over three rounds of loads the GPU object counts stay level (120
+geometries, 43 textures, 73 programs), and a Mid 1080p60 export gives 6,721 frames, 112 s
+with sound, in 54 s, and decodes without errors.
 
-**Next:** those checks, then an audit of the menus and of the desktop and phone interfaces,
-then push and redeploy.
+**Not verified:** a physical phone and a full High export.
 
 ## 2026-12-25 — Dark Forest / Selva Oscura (steps 2 to 4)
 

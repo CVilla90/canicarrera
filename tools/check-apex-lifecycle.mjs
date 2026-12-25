@@ -4,12 +4,12 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export async function checkApexLifecycle(page,browser,directory,helpers) {
-  const {evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl}=helpers;
+  const {evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl,rounds=8}=helpers;
   const report={checks:[],rounds:[],performance:[],exports:[],errors:[]};
   const save=()=>writeFile(join(directory,'lifecycle.json'),JSON.stringify(report,null,2));
   const pass=async name=>{report.checks.push(name);console.log(`  Lifecycle ok: ${name}`);await save();};
   const click=async pattern=>{
-    assert.ok(await evaluate(page,`(() => {const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&new RegExp(${JSON.stringify(pattern)},'i').test((b.textContent||'').trim()));if(!b)return false;b.click();return true;})()`),`Missing ${pattern}`);
+    assert.ok(await evaluate(page,`(() => {const b=[...document.querySelectorAll('button')].find(b=>!b.disabled&&b.getClientRects().length&&(new RegExp(${JSON.stringify(pattern)},'i').test((b.textContent||'').trim())||new RegExp(${JSON.stringify(pattern)},'i').test(b.title)));if(!b)return false;b.click();return true;})()`),`Missing ${pattern}`);
     await delay(150);
   };
   const snapshot=()=>evaluate(page,`(() => {const r=window.__canicarrera;r.stop();r.draw();return {
@@ -18,6 +18,9 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     spec:JSON.stringify(r.spec),billboard:r.billboard,preset:r.renderPreset.id,
     width:r.renderer.domElement.width,height:r.renderer.domElement.height,ratio:r.renderer.getPixelRatio(),
     exporting:r.exporting,time:r.sim.time,contextLost:r.isContextLost,resources:window.__lifecycleResources};})()`);
+  // The rounds before switch tiers, which leaves the uploads of each tier behind.
+  // A rebuilt context holds only the tier in use, so it may own less, never more.
+  const noMore=(now,limit,message)=>{for(const key of Object.keys(now))assert.ok(now[key]<=limit[key],`${message}: ${key} ${now[key]} > ${limit[key]}`);};
   const gc=async()=>{await page.call('HeapProfiler.collectGarbage');await delay(100);};
   const errors=event=>{const m=JSON.parse(String(event.data));if(m.method==='Runtime.exceptionThrown')report.errors.push(m.params.exceptionDetails);};
   page.socket.addEventListener('message',errors);
@@ -63,7 +66,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
       for(const p of Object.values(window.__lifecycleConfig.presets)){r.setRenderPreset(p);r.draw();}
       if(r.sim.time!==before.time||JSON.stringify(r.spec)!==before.spec||JSON.stringify(r.billboard)!==before.billboard||JSON.stringify(r.camera.position.toArray())!==JSON.stringify(before.camera))throw Error('Preset switch changed race/presentation');
       r.restart();if(r.sim.time!==0)throw Error('Restart did not rewind');r.draw();})()`);
-    for(let round=0;round<8;round++) {
+    for(let round=0;round<rounds;round++) {
       for(const spec of specs){await load(spec);await presetCycle();}
       await load(original.spec);await gc();
       const state=await snapshot();state.dom=await page.call('Memory.getDOMCounters');report.rounds.push({round,...state});
@@ -73,7 +76,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
       if(round>1)assert.equal(state.dom.jsEventListeners,report.rounds[1].dom.jsEventListeners,'DOM listener count grew');
       await save();console.log(`  Lifecycle round ${round}: ${JSON.stringify(state.memory)}`);
     }
-    await pass(`${specs.length*8} alternating world/variant loads plus baseline returns and ${specs.length*8*4} real preset switches plateau after warm-up`);
+    await pass(`${specs.length*rounds} alternating world/variant loads plus baseline returns and ${specs.length*rounds*4} real preset switches plateau after warm-up`);
 
     // CPU visual update + synchronized complete GPU frame; no PNG readback in timing.
     for(const id of ['ligero','estandar','alto']) {
@@ -98,7 +101,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
           if(q){const deadline=performance.now()+5000;while(!gl.getQueryParameter(q,gl.QUERY_RESULT_AVAILABLE)){if(performance.now()>deadline)throw Error('GPU query timeout');await new Promise(resolve=>setTimeout(resolve,1));}
             if(!gl.getParameter(ext.GPU_DISJOINT_EXT))gpu=gl.getQueryParameter(q,gl.QUERY_RESULT)/1e6;gl.deleteQuery(q);}
           if(i>=15)samples.push({cpu,gpu});
-        }r.syncGrandPrixShadows();return {enabled:${enabled},timerQuery:!!ext,samples};})()`);
+        }r.syncSunShadows();return {enabled:${enabled},timerQuery:!!ext,samples};})()`);
       report.shadowCost.push(measurement);await save();
     }
     report.allocation=await evaluate(page,`(() => {const r=window.__canicarrera,geometries=new Set(),textures=new Set(),buffers=new Set();let bytes=0,textureBytes=0;
@@ -117,7 +120,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     // cold countdown frame to the already uploaded baseline's entire sweep.
     await evaluate(page,`(() => {const r=window.__canicarrera;r.stop();r.restart();for(let i=0;i<120;i++){r.sim.advanceTo(i/60);r.updateVisuals(1/60);r.draw();}})()`);
     await gc();const restored=await snapshot();
-    assert.equal(restored.spec,beforeContext.spec);assert.deepEqual(restored.billboard,beforeContext.billboard);assert.equal(restored.preset,'estandar');assert.equal(restored.cameraChildren,2);assert.deepEqual(restored.cameraObjects,beforeContext.cameraObjects);assert.deepEqual(restored.memory,beforeContext.memory);
+    assert.equal(restored.spec,beforeContext.spec);assert.deepEqual(restored.billboard,beforeContext.billboard);assert.equal(restored.preset,'estandar');assert.equal(restored.cameraChildren,2);assert.deepEqual(restored.cameraObjects,beforeContext.cameraObjects);noMore(restored.memory,beforeContext.memory,'Context rebuild');
     report.context={before:beforeContext,after:restored};await pass('real WEBGL_lose_context rebuild preserves spec, preset, billboards and resource counts');
     await evaluate(page,'window.__canicarrera.onSnapshot=window.__lifecycleSnapshot;window.__canicarrera.start()');
     const secondDir=join(directory,'second-export');await mkdir(secondDir,{recursive:true});
@@ -130,8 +133,8 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     assert.equal(report.afterSecondExport.resources.ports,report.rounds[1].resources.ports);
     await pass('second real UI MP4 export on the same page restores preview dimensions and offline state');
     await load(original.spec);await gc();report.afterExportReload=await snapshot();
-    assert.deepEqual(report.afterExportReload.memory,report.rounds[1].memory);
-    assert.deepEqual(report.afterExportReload.resources.gpu,report.rounds[1].resources.gpu,'Full-course/export resources were not released on replacement');
+    noMore(report.afterExportReload.memory,report.rounds[1].memory,'Reload after exports');
+    noMore(report.afterExportReload.resources.gpu,report.rounds[1].resources.gpu,'Full-course/export resources were not released on replacement');
     await pass('returning to the baseline race after two exports restores the native GPU plateau');
     const exportOptions={quality,audio:false,genreControl,downloadDir:secondDir,seed:original.spec.seed,timeoutMs:60000};
     report.recovery=[];

@@ -55,6 +55,13 @@ port 5000. The report does not establish a change to that production arrangement
 The preview's missing GPU explains the fallback without proving the live 3D race
 or export works; real-browser/device acceptance remains separate.
 
+## 2026-12-25 — pull and redeploy through the Replit MCP
+
+The user asked for this update to go through the Replit MCP. Its only way to pull is one short
+request to the Replit Agent, so that rule of October ("no paid Agent") does not cover this update.
+Replit keeps its own `package.json` scripts, `vite.config.ts` ports and `.replit` workflow for the
+preview. This push does not touch those three files, so a normal pull keeps them.
+
 ## Manual controls, no paid Agent
 
 1. Open Replit's Git pane and pull `origin/main` from `CVilla90/canicarrera`.

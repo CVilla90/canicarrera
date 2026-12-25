@@ -42,6 +42,21 @@ specification, restarts at time zero, and leaves race outcomes unchanged.
   progress with less clutter; exact finish time appears after a racer finishes.
 - A viewer can always expand or collapse the tower manually.
 
+### Layouts and panels
+
+- Two layouts, `compact:` and `roomy:` in `styles.css`. Compact is a phone either way
+  up: narrow **or** short. Do not use `sm:` for this: a phone on its side is 844 px wide.
+- `Panel.tsx` is the shell of every menu: title, scrolling body, and a footer that never
+  scrolls. The main action of a menu belongs in the footer.
+- `setup` and `export` are modal: the page behind is `inert`. Results are not.
+- On a phone an open panel hides the rest of the interface, and graphics, language and
+  sound share one sheet.
+- Nothing may start a race, replay or change the view while `exportInFlight` is set.
+- Custom classes stay inside `@layer`. Outside one they beat every Tailwind utility.
+- Press areas are at least 44 px on touch screens, and text at least 11 px.
+- The world pictures in `client/public/worlds/` are 320x180 frames of the real maps on High.
+  A new world needs one, plus its entry in `WORLDS`.
+
 ### Immersive and fullscreen view
 
 - The control always enables an in-app immersive view by hiding nonessential
@@ -52,13 +67,15 @@ specification, restarts at time zero, and leaves race outcomes unchanged.
 - `fullscreenchange` restores the HUD if the browser or user exits native
   fullscreen externally.
 - Keep an explicit exit control visible in immersive mode; never depend only on
-  Escape or a platform gesture.
+  Escape or a platform gesture. After three still seconds it shrinks to a faint icon.
 
 ### Auto-next race
 
 - Default: enabled. Persistence key: `canicarrera.autoNext`.
 - While enabled, a manual New Race press also remains immediate and fully
   random. While disabled, the same action opens the manual race setup panel.
+- **Choose map** opens that panel in either state. The map must never depend on
+  finding the auto-next switch first.
 - Manual setup constrains world and track type independently; leaving either
   on Random still lets the server curate the strongest candidate inside that
   partial constraint. Music may also be Random; resolve it from the selected

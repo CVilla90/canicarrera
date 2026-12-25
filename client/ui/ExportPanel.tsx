@@ -6,6 +6,8 @@ import type { ExportProgress, ExportResult } from '../export/exportRace.ts';
 import { PRESETS, presetById, type PresetId, type RenderPreset } from '../render/presets.ts';
 import { BUDGETS, framesFor, requiresPostFX } from '../render/budget.ts';
 import type { Lang, Translate } from '../i18n.ts';
+import { Icon } from './Icons.tsx';
+import { Panel } from './Panel.tsx';
 import { formatBytes, formatDuration } from '../lib/format.ts';
 
 export type ExportPhase = 'choose' | 'running' | 'done' | 'error';
@@ -92,29 +94,58 @@ export function ExportPanel({
   const presetAvailable = (p: RenderPreset): boolean =>
     (capability?.postFX ?? true) || !requiresPostFX(p);
 
-  return (
-    // Scrolls inside itself rather than growing past the viewport. With the
-    // advanced section open this panel is ~740px tall, which is more than a
-    // phone has — and the export button lives at the bottom of it. `dvh` rather
-    // than `vh` so mobile browser chrome sliding in and out cannot clip it.
-    <div className="slab animate-rise max-h-[calc(100dvh-2rem)] w-[min(92vw,430px)] overflow-y-auto overscroll-contain px-5 py-5">
-      <div className="flex items-baseline justify-between">
-        <h2 className="u-label">{t('export.title')}</h2>
-        {phase !== 'running' && (
-          <button
-            type="button"
-            className="u-label transition-colors hover:text-(--color-bone)"
-            onClick={onClose}
-          >
-            {t('action.close')}
-          </button>
-        )}
+  // The action of each phase. It lives in the footer, outside the scrolling
+  // part: with the advanced options open, it used to be off the screen.
+  const footer =
+    phase === 'choose' ? (
+      <>
+        <button
+          type="button"
+          className="btn btn-primary w-full"
+          onClick={onStart}
+          disabled={!capability?.webCodecs}
+        >
+          {t('action.export')} · {quality.label} {preset.label[lang]}
+        </button>
+        <p className="mt-2 text-center text-[12px] leading-snug text-(--color-dim)">{t('export.keepVisible')}</p>
+      </>
+    ) : phase === 'running' ? (
+      <button type="button" className="btn w-full" onClick={onCancel}>
+        {t('action.cancel')}
+      </button>
+    ) : phase === 'done' ? (
+      <div className="flex gap-2">
+        <button type="button" className="btn flex-1" onClick={onDownloadAgain}>
+          {t('action.downloadAgain')}
+        </button>
+        <button type="button" className="btn btn-primary flex-1" onClick={onClose}>
+          {t('action.close')}
+        </button>
       </div>
+    ) : (
+      <div className="flex gap-2">
+        <button type="button" className="btn flex-1" onClick={onClose}>
+          {t('action.close')}
+        </button>
+        <button type="button" className="btn btn-primary flex-1" onClick={onStart}>
+          {t('error.retry')}
+        </button>
+      </div>
+    );
 
+  return (
+    <Panel
+      title={t('export.title')}
+      width={430}
+      modal
+      onClose={phase === 'running' ? undefined : onClose}
+      closeLabel={t('action.close')}
+      footer={footer}
+    >
       {phase === 'choose' && (
         <>
           {/* The closed state: one row, the plan, the honest number. */}
-          <div className="mt-3 rounded-[3px] border px-3 py-2.5" style={{ borderColor: 'var(--leader)' }}>
+          <div className="rounded-[3px] border px-3 py-2.5" style={{ borderColor: 'var(--leader)' }}>
             <div className="flex items-baseline gap-2">
               <span className="u-mono text-[15px]">{quality.label}</span>
               <span className="u-mono text-[15px] text-(--color-dim)">·</span>
@@ -123,7 +154,7 @@ export function ExportPanel({
                 {selectedEta !== null ? `(~${formatDuration(selectedEta, lang)})` : '—'}
               </span>
             </div>
-            <p className="mt-1 text-[11.5px] leading-relaxed text-(--color-dim)">
+            <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">
               {auto ? t('export.auto') : t('export.manual')} · {preset.blurb[lang]}
             </p>
           </div>
@@ -132,35 +163,35 @@ export function ExportPanel({
               the tab muted at a desk still wants a soundtrack on the thing they
               are about to upload, so this is its own decision — and it is on by
               default, because a silent race video is a weak upload. */}
-          <label className="mt-3 flex items-center gap-2.5">
+          <label className="mt-1 flex min-h-11 items-center gap-2.5">
             <input
               type="checkbox"
               checked={audio && audioAvailable}
               disabled={!audioAvailable}
               onChange={(event) => onToggleAudio(event.target.checked)}
-              className="h-4 w-4 shrink-0 accent-(--leader)"
+              className="h-5 w-5 shrink-0 accent-(--leader)"
             />
-            <span className="text-[12px] leading-snug text-(--color-dim)">
+            <span className="text-[13px] leading-snug">
               {t('export.audio')}
             </span>
           </label>
           {!audioAvailable && (
-            <p className="mt-1 text-[11px] leading-relaxed text-(--color-dim)">
+            <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">
               {t('export.audioUnsupported')}
             </p>
           )}
 
           <button
             type="button"
-            className="u-label mt-3 transition-colors hover:text-(--color-bone)"
+            className="tap u-label -ml-1 gap-1.5 px-1 transition-colors hover:text-(--color-bone)"
             onClick={() => setShowAdvanced((value) => !value)}
             aria-expanded={showAdvanced}
           >
-            {showAdvanced ? '▾' : '▸'} {t('action.advanced')}
+            <Icon name={showAdvanced ? 'down' : 'right'} size={15} /> {t('action.advanced')}
           </button>
 
           {showAdvanced && (
-            <div className="mt-3 space-y-4">
+            <div className="mt-1 space-y-4">
               {/* The budget is the primary control: "how long will you wait" is a
                   question a person can answer, unlike "1440p60 or 1080p60+High". */}
               <section>
@@ -171,7 +202,7 @@ export function ExportPanel({
                       key={budget.id}
                       type="button"
                       onClick={() => onSelectBudget(budget.id)}
-                      className="u-mono flex-1 rounded-[3px] border px-2 py-1.5 text-[11.5px] transition-colors"
+                      className="min-h-11 flex-1 rounded-[3px] border px-2 py-1.5 text-[13px] leading-tight transition-colors"
                       style={{
                         borderColor:
                           auto && budget.id === budgetId ? 'var(--leader)' : 'var(--color-rule)',
@@ -198,6 +229,7 @@ export function ExportPanel({
                       eta={eta(option, preset)}
                       selected={option.id === quality.id}
                       available={capability?.supported.includes(option.id) ?? false}
+                      slowNote={t('export.warmDevice')}
                       onSelect={() => onSelectQuality(option.id)}
                       lang={lang}
                     />
@@ -217,6 +249,7 @@ export function ExportPanel({
                       selected={option.id === preset.id}
                       available={presetAvailable(option)}
                       lockedNote={t('export.presetLocked')}
+                      slowNote={t('export.warmDevice')}
                       onSelect={() => onSelectPreset(option.id)}
                       lang={lang}
                     />
@@ -227,7 +260,7 @@ export function ExportPanel({
               {!auto && (
                 <button
                   type="button"
-                  className="u-label underline transition-colors hover:text-(--color-bone)"
+                  className="tap u-label underline transition-colors hover:text-(--color-bone)"
                   onClick={onResetAuto}
                 >
                   {t('export.backToAuto')}
@@ -239,34 +272,24 @@ export function ExportPanel({
           {/* Always visible, not tucked under the disclosure: when there is no
               measurement the ETAs above are missing, and the user deserves to
               know why rather than wondering where the numbers went. */}
-          <p className="u-mono mt-3 text-[11px] leading-relaxed text-(--color-dim)">
+          <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">
             {capability?.benchmark
               ? t('export.measured', { fps: capability.benchmark.pipelineFps.toFixed(1) })
               : t('export.notMeasured')}
             {' · '}
-            <button type="button" className="underline hover:text-(--color-bone)" onClick={onRemeasure}>
+            <button type="button" className="tap min-w-0 underline hover:text-(--color-bone)" onClick={onRemeasure}>
               {t('action.remeasure')}
             </button>
           </p>
 
           {capability?.note && (
-            <p className="mt-3 text-[12px] leading-relaxed text-(--color-dim)">{capability.note}</p>
+            <p className="mt-3 text-[12px] leading-relaxed text-(--color-dim)">{t(`export.note.${capability.note}`)}</p>
           )}
-
-          <button
-            type="button"
-            className="btn btn-primary mt-4 w-full"
-            onClick={onStart}
-            disabled={!capability?.webCodecs}
-          >
-            {t('action.export')} · {quality.label} {preset.label[lang]}
-          </button>
-          <p className="u-label mt-2 text-center">{t('export.keepVisible')}</p>
         </>
       )}
 
       {phase === 'running' && progress && (
-        <div className="mt-4">
+        <div className="mt-1">
           <div className="u-mono flex items-baseline justify-between text-[12px]">
             <span>
               {progress.phase === 'preparing'
@@ -294,20 +317,16 @@ export function ExportPanel({
             />
           </div>
 
-          <p className="u-mono mt-2 text-[11px] text-(--color-dim)">
-            {t('export.rate', { fps: progress.fps.toFixed(1) })}
-            {progress.queuePressure > 0.6 ? ' · buffer lleno, esperando al codificador' : ''}
+          <p className="u-mono mt-2 text-[12px] text-(--color-dim)">
+            {progress.fps > 0 ? t('export.rate', { fps: progress.fps.toFixed(1) }) : '\u00a0'}
+            {progress.queuePressure > 0.6 ? ` · ${t('export.buffer')}` : ''}
           </p>
-          <p className="u-label mt-3">{t('export.keepVisible')}</p>
-
-          <button type="button" className="btn mt-4 w-full" onClick={onCancel}>
-            {t('action.cancel')}
-          </button>
+          <p className="mt-2 text-[12px] leading-snug text-(--color-dim)">{t('export.keepVisible')}</p>
         </div>
       )}
 
       {phase === 'done' && result && (
-        <div className="mt-4">
+        <div className="mt-1">
           <p className="u-narrow text-[22px] font-bold uppercase" style={{ color: 'var(--leader)' }}>
             {t('export.done')}
           </p>
@@ -322,32 +341,16 @@ export function ExportPanel({
                 gets found after the video is already uploaded. */}
             {audio && !result.hasAudio ? ` · ${t('export.silent')}` : ''}
           </p>
-          <div className="mt-4 flex gap-2">
-            <button type="button" className="btn flex-1" onClick={onDownloadAgain}>
-              {t('action.export')}
-            </button>
-            <button type="button" className="btn btn-primary flex-1" onClick={onClose}>
-              {t('action.close')}
-            </button>
-          </div>
         </div>
       )}
 
       {phase === 'error' && (
-        <div className="mt-4">
+        <div className="mt-1">
           <p className="u-narrow text-[18px] font-bold uppercase">{t('error.title')}</p>
           <p className="mt-1 text-[13px] leading-relaxed text-(--color-dim)">{error}</p>
-          <div className="mt-4 flex gap-2">
-            <button type="button" className="btn btn-primary flex-1" onClick={onStart}>
-              {t('error.retry')}
-            </button>
-            <button type="button" className="btn flex-1" onClick={onClose}>
-              {t('action.close')}
-            </button>
-          </div>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 
@@ -358,6 +361,7 @@ function OptionRow({
   selected,
   available,
   lockedNote,
+  slowNote,
   onSelect,
   lang,
 }: {
@@ -367,6 +371,7 @@ function OptionRow({
   selected: boolean;
   available: boolean;
   lockedNote?: string;
+  slowNote: string;
   onSelect: () => void;
   lang: Lang;
 }): React.ReactElement {
@@ -378,7 +383,7 @@ function OptionRow({
       onClick={available ? onSelect : undefined}
       disabled={!available}
       title={available ? undefined : lockedNote}
-      className="flex w-full flex-col rounded-[3px] border px-3 py-1.5 text-left transition-colors disabled:opacity-40"
+      className="flex min-h-10 w-full flex-col justify-center rounded-[3px] border px-3 py-1.5 text-left pointer-coarse:min-h-11 transition-colors disabled:opacity-40"
       style={{
         borderColor: selected ? 'var(--leader)' : 'var(--color-rule)',
         background: selected ? 'color-mix(in srgb, var(--leader) 8%, transparent)' : 'transparent',
@@ -390,9 +395,9 @@ function OptionRow({
         <span className="u-mono flex-1 text-[11.5px] text-(--color-dim)">
           {eta !== null ? `(~${formatDuration(eta, lang)})` : available ? '—' : ''}
         </span>
-        {slow && <span title="⚠">⚠</span>}
+        {slow && <span role="img" aria-label={slowNote} title={slowNote} className="text-(--color-flag)">⚠</span>}
       </span>
-      {detail && <span className="mt-0.5 text-[11px] leading-snug text-(--color-dim)">{detail}</span>}
+      {detail && <span className="mt-0.5 text-[12px] leading-snug text-(--color-dim)">{detail}</span>}
     </button>
   );
 }

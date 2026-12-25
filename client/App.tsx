@@ -1,9 +1,8 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { simulateRace as simulate, buildRaceScore as buildScore, RaceGenerationError } from '@shared/publicRace.ts';
 import { isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
-import { ARCHETYPES } from '@shared/generator.ts';
 import { readRaceLink, writeRaceLink, RaceInputError } from '@shared/raceLink.ts';
 import type { CreateRaceRequest } from '@shared/api.ts';
 
@@ -32,6 +31,8 @@ import {
 
 import { SafeFrame } from './ui/SafeFrame.tsx';
 import { Wordmark } from './ui/Wordmark.tsx';
+import { Icon, type IconName } from './ui/Icons.tsx';
+import { useEscape } from './ui/Panel.tsx';
 import { TimingTower } from './ui/TimingTower.tsx';
 import { StartLights } from './ui/StartLights.tsx';
 import { SeedPlate } from './ui/SeedPlate.tsx';
@@ -103,6 +104,8 @@ export function App(): React.ReactElement {
   const [snapshot, setSnapshot] = useState<SceneSnapshot | null>(null);
   const [capability, setCapability] = useState<Capability | null>(null);
   const [panel, setPanel] = useState<Panel>('none');
+  /** The race whose results the viewer has put away; they do not come back by themselves. */
+  const [dismissedResults, setDismissedResults] = useState<string | null>(null);
   const exportPanelOpen = panel === 'export';
   const [copied, setCopied] = useState(false);
   /** True while the GPU has taken the drawing context away. */
@@ -113,6 +116,7 @@ export function App(): React.ReactElement {
    * view instead of making the feature disappear entirely.
    */
   const [immersive, setImmersive] = useState(false);
+  const controlsIdle = useIdle(immersive);
   const nativeFullscreenRef = useRef(false);
   const [autoNext, setAutoNext] = useState(loadAutoNext);
   const [autoNextRemaining, setAutoNextRemaining] = useState<number | null>(null);
@@ -153,7 +157,13 @@ export function App(): React.ReactElement {
   const { presetId: livePresetId, sharpness } = livePlan(liveChoice, autoLivePlan(capability?.benchmark ?? null,
     window.innerWidth * window.innerHeight * screenRatio() ** 2, liveCeiling));
 
-  const t = makeTranslate(lang);
+  const t = useMemo(() => makeTranslate(lang), [lang]);
+
+  // For screen readers, the browser's translator and the tab.
+  useEffect(() => {
+    document.documentElement.lang = lang;
+    document.title = t('app.title');
+  }, [lang, t]);
 
   useEffect(() => {
     sceneRef.current?.setBroadcastPreview(immersive);
@@ -443,7 +453,8 @@ export function App(): React.ReactElement {
       snapshot?.phase !== 'finished' ||
       panel !== 'none' ||
       immersive ||
-      exportInFlight.current
+      exportInFlight.current ||
+      dismissedResults === race?.id
     ) return;
     const timer = setTimeout(() => {
       setPanel('results');
@@ -457,7 +468,7 @@ export function App(): React.ReactElement {
       }
     }, 900);
     return () => clearTimeout(timer);
-  }, [snapshot?.phase, panel, race, immersive]);
+  }, [snapshot?.phase, panel, race, immersive, dismissedResults]);
 
   // -------------------------------------------------------------- quality plan
 
@@ -524,6 +535,8 @@ export function App(): React.ReactElement {
       request: CreateRaceRequest = {},
       options: { music?: MusicChoice; billboard?: BillboardConfig | null } = {},
     ): Promise<void> => {
+      // The exporter is drawing this race, frame by frame, on this canvas.
+      if (exportInFlight.current) return;
       if (race) autoNextSuppressedRaceRef.current = race.id;
       setAutoNextRemaining(null);
       setStatus('creating');
@@ -554,9 +567,10 @@ export function App(): React.ReactElement {
 
   const replay = useCallback((): void => {
     const scene = sceneRef.current;
-    if (!scene) return;
+    if (!scene || exportInFlight.current) return;
     if (race) autoNextSuppressedRaceRef.current = race.id;
     setAutoNextRemaining(null);
+    setDismissedResults(null);
     setPanel('none');
     scene.restart();
     setSnapshot(scene.snapshot());
@@ -617,15 +631,29 @@ export function App(): React.ReactElement {
     [audioSettings.enabled, audioSettings.genre, race],
   );
 
-  const openNewRace = useCallback((): void => {
+  /** Always one press away, whatever auto-next is set to. */
+  const openSetup = useCallback((): void => {
+    if (exportInFlight.current) return;
     if (race) autoNextSuppressedRaceRef.current = race.id;
     setAutoNextRemaining(null);
-    if (autoNext) {
-      void newRace();
-    } else {
-      setPanel('setup');
-    }
-  }, [autoNext, newRace, race]);
+    setPanel('setup');
+  }, [race]);
+
+  const openNewRace = useCallback((): void => {
+    if (autoNext) void newRace();
+    else openSetup();
+  }, [autoNext, newRace, openSetup]);
+
+  /** Back to the results if the race is over, unless they were put away. */
+  const closePanel = useCallback((): void => {
+    if (exportInFlight.current) return;
+    setPanel(snapshot?.phase === 'finished' && dismissedResults !== race?.id ? 'results' : 'none');
+  }, [dismissedResults, race?.id, snapshot?.phase]);
+
+  const closeResults = useCallback((): void => {
+    setDismissedResults(race?.id ?? null);
+    setPanel('none');
+  }, [race?.id]);
 
   const startConfiguredRace = useCallback(
     (selection: RaceSetupSelection): void => {
@@ -799,6 +827,7 @@ export function App(): React.ReactElement {
   }, []);
 
   const toggleFullscreen = useCallback((): void => {
+    if (exportInFlight.current) return;
     if (immersive) {
       setImmersive(false);
       nativeFullscreenRef.current = false;
@@ -821,6 +850,9 @@ export function App(): React.ReactElement {
     });
   }, [immersive]);
 
+  // With native fullscreen the browser handles Escape. Without it, we must.
+  useEscape(immersive ? toggleFullscreen : null);
+
   const toggleAutoNext = useCallback((): void => {
     setAutoNext((current) => {
       const next = !current;
@@ -840,15 +872,23 @@ export function App(): React.ReactElement {
   // -------------------------------------------------------------- render
 
   const busy = status === 'creating' || status === 'measuring';
-  const archetypeLabel = race ? race.spec.archetype==='bifurcacion' ? t('setup.track.bifurcacion.short') : ARCHETYPES[race.spec.archetype].label : null;
+  const archetypeLabel = race ? t(`setup.track.${race.spec.archetype}.short`) : null;
+  /** A menu that must be answered or closed before anything behind it works. */
+  const modal = !immersive && (panel === 'setup' || panel === 'export');
+  /** On a phone a panel has the screen to itself: nothing half-hidden around it. */
+  const behindPanel = panel !== 'none' && !immersive ? 'compact:hidden' : '';
+  const graphics = {
+    choice: liveChoice, active: livePresetId, supported: capability?.postFX ?? true,
+    onChange: chooseGraphics, lang, t,
+  };
 
   return (
     <>
-      <canvas ref={canvasRef} className="fixed inset-0 h-full w-full" />
+      <canvas ref={canvasRef} className={`fixed inset-0 h-full w-full ${controlsIdle ? 'cursor-none' : ''}`} />
       {!immersive && <SafeFrame />}
 
       {status === 'error' && (
-        <div className="fixed inset-0 z-40 flex items-center justify-center p-6">
+        <div role="alert" className="fixed inset-0 z-40 flex items-center justify-center p-6">
           <div className="slab max-w-sm px-5 py-5">
             <h2 className="u-narrow text-[20px] font-bold uppercase">{t('error.title')}</h2>
             <p className="mt-2 text-[13px] leading-relaxed text-(--color-dim)">{fatal}</p>
@@ -869,28 +909,41 @@ export function App(): React.ReactElement {
           )}
           {!immersive && (
             <div
-              className="pointer-events-auto fixed z-10"
-              style={{ top: 'calc(var(--safe) + 14px)', left: 'calc(var(--safe) + 14px)' }}
+              inert={modal}
+              className={`fixed z-10 ${behindPanel}`}
+              style={{ top: 'calc(var(--safe-t) + var(--pad))', left: 'calc(var(--safe-l) + var(--pad))' }}
             >
-              <Wordmark
-                snapshot={snapshot}
-                archetype={archetypeLabel}
-                t={t}
-                lang={lang}
-                onToggleLang={toggleLang}
-              />
+              <Wordmark snapshot={snapshot} archetype={archetypeLabel} t={t} onToggleLang={toggleLang} />
             </div>
           )}
 
           {snapshot && !immersive && (
+            // Only its contents take the pointer. As wide as its widest row, this
+            // column used to lie over the language button on a phone. Above the
+            // bottom bar, because on a phone the settings open over it.
             <div
-              className="fixed z-10 flex flex-col items-end gap-2"
-              style={{ top: 'calc(var(--safe) + 14px)', right: 'calc(var(--safe) + 14px)' }}
+              inert={modal}
+              className={`pointer-events-none fixed z-25 flex flex-col items-end gap-2 *:pointer-events-auto ${behindPanel && `${behindPanel} max-lg:hidden`}`}
+              style={{ top: 'calc(var(--safe-t) + var(--pad))', right: 'calc(var(--safe-r) + var(--pad))' }}
             >
               <TimingTower snapshot={snapshot} t={t} />
-              <AudioPanel settings={audioSettings} onChange={changeAudio} t={t} />
-              <GraphicsPanel choice={liveChoice} active={livePresetId} supported={capability?.postFX ?? true}
-                onChange={chooseGraphics} lang={lang} t={t} />
+              <AudioPanel
+                settings={audioSettings}
+                onChange={changeAudio}
+                t={t}
+                extra={
+                  <>
+                    <GraphicsPanel {...graphics} bare />
+                    <div className="flex items-center gap-2">
+                      <span className="u-label w-[76px] shrink-0 tracking-[0.1em]">{t('app.language')}</span>
+                      <button type="button" className="btn min-h-10 flex-1 py-1" onClick={toggleLang}>
+                        {t('app.switchLanguage')}
+                      </button>
+                    </div>
+                  </>
+                }
+              />
+              <div className="compact:hidden"><GraphicsPanel {...graphics} /></div>
             </div>
           )}
 
@@ -922,7 +975,10 @@ export function App(): React.ReactElement {
           )}
 
           {panel !== 'none' && !immersive && (
-            <div className="pointer-events-none fixed inset-0 z-30 flex items-center justify-center p-4">
+            <div
+              className={`fixed inset-0 z-30 flex items-center justify-center ${modal ? 'bg-[#05070d]/55' : 'pointer-events-none'}`}
+              onPointerDown={(event) => { if (event.target === event.currentTarget) closePanel(); }}
+            >
               <div className="pointer-events-auto">
                 {panel === 'results' && race && snapshot && (
                   <ResultsCard
@@ -940,7 +996,9 @@ export function App(): React.ReactElement {
                       setPanel('export');
                     }}
                     onNewRace={openNewRace}
+                    onChooseMap={openSetup}
                     onReplay={replay}
+                    onClose={closeResults}
                     autoNext={autoNext}
                     autoNextRemaining={autoNextRemaining}
                     onToggleAutoNext={toggleAutoNext}
@@ -950,7 +1008,7 @@ export function App(): React.ReactElement {
                   <RaceSetupPanel
                     currentGenre={audioSettings.genre}
                     onStart={startConfiguredRace}
-                    onClose={() => setPanel(snapshot?.phase === 'finished' ? 'results' : 'none')}
+                    onClose={closePanel}
                     t={t}
                   />
                 )}
@@ -975,7 +1033,7 @@ export function App(): React.ReactElement {
                     error={exportError}
                     onStart={() => void startExport()}
                     onCancel={() => abortRef.current?.abort()}
-                    onClose={() => setPanel(snapshot?.phase === 'finished' ? 'results' : 'none')}
+                    onClose={closePanel}
                     onRemeasure={() => void remeasure()}
                     onDownloadAgain={() => {
                       const result = resultBlobRef.current;
@@ -995,13 +1053,18 @@ export function App(): React.ReactElement {
           )}
 
           <div
-            className="fixed z-20 flex flex-wrap items-center justify-between gap-3"
+            inert={modal}
+            className={`pointer-events-none fixed z-20 flex flex-wrap items-center justify-between gap-2 *:pointer-events-auto roomy:gap-3 ${behindPanel}`}
             style={{
-              bottom: 'calc(var(--safe) + 14px)',
-              left: 'calc(var(--safe) + 14px)',
-              right: 'calc(var(--safe) + 14px)',
+              bottom: 'calc(var(--safe-b) + var(--pad))',
+              left: 'calc(var(--safe-l) + var(--pad))',
+              right: 'calc(var(--safe-r) + var(--pad))',
             }}
           >
+            {race?.offline && status === 'ready' && !immersive && (
+              <p className="w-full"><span className="slab slab-quiet inline-block px-3 py-1.5 text-[12px]">{t('state.offline')}</span></p>
+            )}
+
             {race && !immersive ? (
               <SeedPlate
                 seed={race.spec.seed}
@@ -1015,76 +1078,48 @@ export function App(): React.ReactElement {
               <span />
             )}
 
-            <div className="flex items-center gap-2">
-              {!immersive && snapshot?.phase === 'racing' && (
-                <button
-                  type="button"
-                  className="btn btn-ghost px-3 sm:px-[22px]"
-                  onClick={skipToEnd}
-                  title={t('action.skip')}
-                >
-                  <span aria-hidden="true" className="text-[18px] leading-none sm:hidden">»</span>
-                  <span className="hidden sm:inline">{t('action.skip')}</span>
-                </button>
-              )}
-              {!immersive && snapshot?.phase === 'finished' && panel === 'none' && (
-                <button
-                  type="button"
-                  className="btn px-3 sm:px-[22px]"
-                  onClick={() => setPanel('results')}
-                  title={t('results.title')}
-                >
-                  <span aria-hidden="true" className="text-[18px] leading-none sm:hidden">≡</span>
-                  <span className="hidden sm:inline">{t('results.title')}</span>
-                </button>
-              )}
-              {!immersive && (
-                <button
-                  type="button"
-                  className="btn btn-ghost px-3 sm:px-4"
-                  onClick={toggleAutoNext}
-                  aria-pressed={autoNext}
-                  title={autoNext ? t('action.autoNextOn') : t('action.autoNextOff')}
-                >
-                  <span
-                    aria-hidden="true"
-                    className={`text-[16px] leading-none ${autoNext ? 'text-(--leader)' : 'text-(--color-dim)'}`}
-                  >
-                    ↻
-                  </span>
-                  <span className="hidden sm:inline">
-                    {autoNextRemaining !== null
-                      ? t('action.autoNextIn', { seconds: autoNextRemaining })
-                      : t('action.autoNext')}
-                  </span>
-                </button>
-              )}
-              {!immersive && (
-                <button
-                  type="button"
-                  className="btn btn-primary px-4 sm:px-[22px]"
-                  onClick={openNewRace}
-                  disabled={busy}
-                >
-                  <span className="sm:hidden">{t('action.newShort')}</span>
-                  <span className="hidden sm:inline">{t('action.new')}</span>
-                </button>
-              )}
+            {immersive ? (
               <button
                 type="button"
-                className="btn btn-ghost px-3 sm:px-4"
+                className={`btn transition-opacity duration-500 focus-visible:opacity-100 ${controlsIdle ? 'px-3 opacity-35' : ''}`}
                 onClick={toggleFullscreen}
-                aria-pressed={immersive}
-                title={immersive ? t('action.exitFullscreen') : t('action.fullscreen')}
+                aria-label={t('action.exitFullscreen')}
+                title={t('action.exitFullscreen')}
               >
-                <span aria-hidden="true" className="text-[17px] leading-none">
-                  {immersive ? '×' : '⛶'}
-                </span>
-                <span className={immersive ? '' : 'hidden sm:inline'}>
-                  {immersive ? t('action.exitFullscreen') : t('action.fullscreen')}
-                </span>
+                <Icon name="close" />
+                {!controlsIdle && t('action.exitFullscreen')}
               </button>
-            </div>
+            ) : (
+              // On a phone held upright this row is as wide as the screen, and
+              // New race takes whatever the icons leave.
+              <div className="flex items-center gap-2 max-sm:w-full max-sm:gap-1.5">
+                {snapshot?.phase === 'racing' && (
+                  <BarButton icon="skip" label={t('action.skip')} onClick={skipToEnd} />
+                )}
+                {snapshot?.phase === 'finished' && panel === 'none' && (
+                  <BarButton icon="list" label={t('results.title')} onClick={() => { setDismissedResults(null); setPanel('results'); }} />
+                )}
+                <BarButton
+                  icon="repeat"
+                  label={autoNextRemaining !== null ? t('action.autoNextIn', { seconds: autoNextRemaining }) : t('action.autoNext')}
+                  title={autoNext ? t('action.autoNextOn') : t('action.autoNextOff')}
+                  pressed={autoNext}
+                  onClick={toggleAutoNext}
+                />
+                <BarButton icon="map" label={t('action.chooseMap')} onClick={openSetup} disabled={busy} />
+                <button
+                  type="button"
+                  className="btn btn-primary max-sm:flex-1 max-sm:px-2"
+                  onClick={openNewRace}
+                  disabled={busy}
+                  title={t('action.new')}
+                >
+                  <span className="roomy:hidden">{t('action.newShort')}</span>
+                  <span className="compact:hidden">{t('action.new')}</span>
+                </button>
+                <BarButton icon="expand" label={t('action.fullscreen')} onClick={toggleFullscreen} iconOnly />
+              </div>
+            )}
           </div>
 
           {busy && (
@@ -1102,17 +1137,64 @@ export function App(): React.ReactElement {
               </div>
             </div>
           )}
-
-          {race?.offline && status === 'ready' && !immersive && (
-            <p
-              className="u-label pointer-events-none fixed z-10 text-center"
-              style={{ bottom: 'calc(var(--safe) + 76px)', left: 'calc(var(--safe) + 14px)' }}
-            >
-              {t('state.offline')}
-            </p>
-          )}
         </>
       )}
     </>
   );
+}
+
+/** One control of the bottom bar: picture and words, or only the picture on a phone. */
+function BarButton({ icon, label, title = label, pressed, iconOnly = false, disabled, onClick }: {
+  icon: IconName;
+  label: string;
+  title?: string;
+  /** For a button that stays on. */
+  pressed?: boolean;
+  iconOnly?: boolean;
+  disabled?: boolean;
+  onClick: () => void;
+}): React.ReactElement {
+  return (
+    <button
+      type="button"
+      className={`btn btn-ghost px-3 ${pressed ? 'border-(--leader)' : ''}`}
+      onClick={onClick}
+      disabled={disabled}
+      aria-pressed={pressed}
+      aria-label={title}
+      title={title}
+    >
+      <span className={pressed ? 'text-(--leader)' : ''}><Icon name={icon} /></span>
+      {!iconOnly && <span className="hidden lg:roomy:inline">{label}</span>}
+    </button>
+  );
+}
+
+/**
+ * True when nothing has been touched for a while.
+ *
+ * The full view is what people record with their own tools, and a big "exit
+ * full screen" is in every one of those recordings. It shrinks to a faint
+ * cross, never to nothing: not everyone has an Escape key or knows a gesture.
+ */
+function useIdle(active: boolean): boolean {
+  const [idle, setIdle] = useState(false);
+  useEffect(() => {
+    setIdle(false);
+    if (!active) return;
+    let timer = 0;
+    const wake = (): void => {
+      setIdle(false);
+      window.clearTimeout(timer);
+      timer = window.setTimeout(() => setIdle(true), 3000);
+    };
+    wake();
+    const events = ['pointermove', 'pointerdown', 'keydown'] as const;
+    for (const name of events) window.addEventListener(name, wake);
+    return () => {
+      window.clearTimeout(timer);
+      for (const name of events) window.removeEventListener(name, wake);
+    };
+  }, [active]);
+  return idle && active;
 }
