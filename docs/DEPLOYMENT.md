@@ -62,6 +62,12 @@ request to the Replit Agent, so that rule of October ("no paid Agent") does not 
 Replit keeps its own `package.json` scripts, `vite.config.ts` ports and `.replit` workflow for the
 preview. This push does not touch those three files, so a normal pull keeps them.
 
+Done the same day. `main` moved from `6e57364` to `69e92d8`; the Agent merged it, kept the preview
+settings, and reported a passing build and a clean tree. `publish_app` then finished with "success".
+The public page serves the same bundle that was tested locally. Checked there: health, server-made
+Space (0.8 s) and Dark Forest (3.2 s) races, the map menu and both maps at 390x844 and 1280x720.
+Still open: a physical phone, Safari, an export from the public page, and the machine size.
+
 ## Manual controls, no paid Agent
 
 1. Open Replit's Git pane and pull `origin/main` from `CVilla90/canicarrera`.
