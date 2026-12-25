@@ -8,7 +8,7 @@ export function buildTrackFurniture(track:Track,palette:Palette):Group {
     mesh.quaternion.setFromUnitVectors(new Vector3(0,0,1),new Vector3(f.t.x,f.t.y,f.t.z).normalize());group.add(mesh);};
   // A natural half-log keeps its aperture open. Floating section hoops can
   // occlude the water view and do not belong to the wooden course's silhouette.
-  if(palette.name!=='jungla') {
+  if(palette.name!=='jungla'&&palette.name!=='selvaoscura') {
     const geometry=new TorusGeometry(track.tubeRadius+.22,.055,8,40);
     track.landmarks.forEach((landmark,i)=>{
       if(landmark.s<=1||landmark.s>=track.finishS-2)return;

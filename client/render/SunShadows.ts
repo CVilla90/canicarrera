@@ -51,19 +51,21 @@ const FUNCTIONS = /* glsl */ `
     }
     float caniSun() {
       vec3 near = vDirectionalShadowCoord[ 0 ].xyz / vDirectionalShadowCoord[ 0 ].w;
-      float nearWeight = caniSunWeight( near ), beyond = 1.;
+      // Under a closed canopy it is dark where no map reaches; a negative radius says so.
+      float open = step( 0., directionalLightShadows[ 0 ].shadowRadius );
+      float nearWeight = caniSunWeight( near ), beyond = open;
       #if NUM_DIR_LIGHT_SHADOWS > 1
         if ( nearWeight < 1. ) {
           vec3 far = vDirectionalShadowCoord[ 1 ].xyz / vDirectionalShadowCoord[ 1 ].w;
           float farWeight = caniSunWeight( far );
-          if ( farWeight > 0. ) beyond = mix( 1., caniSunTap( directionalShadowMap[ 1 ],
+          if ( farWeight > 0. ) beyond = mix( open, caniSunTap( directionalShadowMap[ 1 ],
             directionalLightShadows[ 1 ].shadowMapSize, directionalLightShadows[ 1 ].shadowBias,
             directionalLightShadows[ 1 ].shadowRadius, far ), farWeight );
         }
       #endif
       if ( nearWeight <= 0. ) return beyond;
       return mix( beyond, caniSunTap( directionalShadowMap[ 0 ], directionalLightShadows[ 0 ].shadowMapSize,
-        directionalLightShadows[ 0 ].shadowBias, directionalLightShadows[ 0 ].shadowRadius, near ), nearWeight );
+        directionalLightShadows[ 0 ].shadowBias, abs( directionalLightShadows[ 0 ].shadowRadius ), near ), nearWeight );
     }
   #endif
 `;
@@ -103,7 +105,8 @@ export class SunShadows {
 
   get sunDirection(): Vector3 { return this.direction; }
 
-  configure(mode: RenderPreset['shadows'], constrained: boolean): void {
+  /** `closed` is for a world under a roof of leaves: no sun outside the maps. */
+  configure(mode: RenderPreset['shadows'], constrained: boolean, closed = false): void {
     this.levels = [];
     this.key.castShadow = mode !== 'none';
     this.far.castShadow = mode === 'cascaded';
@@ -117,6 +120,7 @@ export class SunShadows {
       parent?.add(this.far, this.far.target);
       this.addLevel(this.far, 150, constrained ? 2048 : 4096, 22, 1.8);
     }
+    if (closed) this.key.shadow.radius *= -1;
   }
 
   private addLevel(light: DirectionalLight, half: number, size: number, grid: number, radius: number): void {
@@ -182,7 +186,8 @@ export function markShadowActors(root: Object3D): void {
     if (!(object instanceof Mesh)) return;
     const materials: Material[] = Array.isArray(object.material) ? object.material : [object.material];
     const lit = materials.every((m) => !m.transparent && !(m instanceof MeshBasicMaterial) && !(m instanceof ShaderMaterial));
-    object.receiveShadow = lit;
+    // Water is clear, yet under a roof of leaves it must be dark like the ground beside it.
+    object.receiveShadow = lit || object.userData.receivesShadow === true;
     object.castShadow = lit && object.userData.castsShadow !== false && !NEVER_CASTS.test(object.name) && !(object instanceof InstancedMesh && object.count === 0);
   });
 }

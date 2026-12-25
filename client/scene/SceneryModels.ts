@@ -18,12 +18,12 @@ export type Detail = 0 | 1 | 2;
 export type CoverModel = 'oak' | 'shrub' | 'fern' | 'tuft' | 'rock' | 'crystals' | 'scrub';
 const UP = new Vector3(0, 1, 0);
 /** Bright, because the leaf sheet and the shade inside a crown both darken them. */
-const GREENS = [0x6fbf62, 0x86cc5e, 0xa2d868].map((hex) => new Color(hex));
+export const GREENS = [0x6fbf62, 0x86cc5e, 0xa2d868].map((hex) => new Color(hex));
 /** Share of a layer's reserved radius a model may use; the rest is for wind. */
 const REACH: Record<JungleLayer, number> = { canopy: 4.2, palm: 4.3, midstory: 2.05, detail: 1.7 };
 
 /** Collects vertices for one merged plant. */
-class Mould {
+export class Mould {
   private readonly position: number[] = []; private readonly normal: number[] = [];
   private readonly uv: number[] = []; private readonly color: number[] = []; private readonly index: number[] = [];
 
@@ -109,7 +109,7 @@ function field(rng: Rng): (x: number, y: number, z: number) => number {
 }
 
 /** Unit ball with dents. Only ever dented inward, so it stays inside the unit ball. */
-function lumpy(level: number, rng: Rng, depth: number, frequency: number): BufferGeometry {
+export function lumpy(level: number, rng: Rng, depth: number, frequency: number): BufferGeometry {
   const raw = new IcosahedronGeometry(1, level); raw.deleteAttribute('uv'); raw.deleteAttribute('normal');
   const g = mergeVertices(raw, 1e-4); raw.dispose();
   const p = g.getAttribute('position'), n = field(rng), v = new Vector3();
@@ -120,11 +120,11 @@ function lumpy(level: number, rng: Rng, depth: number, frequency: number): Buffe
   g.computeVertexNormals(); return g;
 }
 
-const curve = (from: Vector3, to: Vector3, bend: Vector3, steps: number): Vector3[] => Array.from({ length: steps + 1 }, (_, i) => {
+export const curve = (from: Vector3, to: Vector3, bend: Vector3, steps: number): Vector3[] => Array.from({ length: steps + 1 }, (_, i) => {
   const t = i / steps; return from.clone().lerp(to, t).addScaledVector(bend, Math.sin(t * Math.PI)); });
 
 /** Leaf cards over a crown's surface, pulled in where they would leave the reserved radius. */
-function dress(mould: Mould, rng: Rng, centre: Vector3, radius: Vector3, count: number, size: number, color: Color, reach: number): void {
+export function dress(mould: Mould, rng: Rng, centre: Vector3, radius: Vector3, count: number, size: number, color: Color, reach: number): void {
   const d = new Vector3(), at = new Vector3(), right = new Vector3(), up = new Vector3(), n = new Vector3();
   for (let i = 0; i < count; i++) {
     const y = 1 - 1.72 * (i + .5) / count, ring = Math.sqrt(Math.max(0, 1 - y * y)), angle = i * 2.399963 + rng.range(-.3, .3);
@@ -261,7 +261,7 @@ function prism(position: number[], root: Vector3, tip: Vector3, radius: number, 
 const fromTriangles = (position: number[]): BufferGeometry => {
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3)); g.computeVertexNormals(); return g; };
 
-function crystalCluster(rng: Rng, count: number): BufferGeometry {
+export function crystalCluster(rng: Rng, count: number): BufferGeometry {
   const position: number[] = [];
   for (let i = 0; i < count; i++) {
     const heading = i * 2.399963, lean = i ? rng.range(.25, .85) : .06, length = i ? rng.range(.45, 1) : 1.35;

@@ -45,6 +45,11 @@ const LAYERS: Partial<Record<PaletteName, readonly CoverLayer[]>> = {
     { kind: 'shrub', step: 3.1, from: 0, to: 58, chance: .8, scale: [.8, 1.9], mid: .28, tints: JUNGLE_TINT },
     { kind: 'fern', step: 2.2, from: 0, to: 42, chance: .8, scale: [.8, 1.7], mid: .22, tints: JUNGLE_TINT },
   ],
+  // Thin on purpose: little grows where so little light lands, and the layout already plants the ferns that every tier shows.
+  selvaoscura: [
+    { kind: 'fern', step: 2.7, from: 0, to: 40, chance: .72, scale: [.7, 1.8], mid: .14, tints: [0x9fb58c, 0x86a07c, 0xb2b487, 0x7d9d88] },
+    { kind: 'shrub', step: 4.6, from: 0, to: 46, chance: .55, scale: [.7, 1.6], mid: .16, tints: [0x9fb58c, 0x86a07c, 0x7d9d88] },
+  ],
   desierto: [
     { kind: 'rock', step: 4.6, from: 0, to: 70, chance: .3, scale: [.12, .75], mid: .5, tints: [0xb9713f, 0xc98a55, 0xa8633a] },
     { kind: 'scrub', step: 3.8, from: 0, to: 60, chance: .34, scale: [.7, 1.5], mid: .4, tints: [0xffffff, 0xe6d6a8, 0xc9c79a] },

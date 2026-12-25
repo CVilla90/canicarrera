@@ -65,10 +65,10 @@ function waterfall(points: readonly WaterPoint[], segment: number, water: WaterM
   return { mesh, initial };
 }
 
-export function buildWaterWorld(layout: WaterFeatureLayout, groundAt: GroundHeightAt,options:{course?:SceneryCourse;preset?:string;reserved?:readonly PropExclusionZone[]}={}): WaterWorldParts {
+export function buildWaterWorld(layout: WaterFeatureLayout, groundAt: GroundHeightAt,options:{course?:SceneryCourse;preset?:string;reserved?:readonly PropExclusionZone[];sky?:number}={}): WaterWorldParts {
   const group = new Group(); group.name = 'jungle-connected-water';
   const banks=buildWaterBanks(options.course?buildWaterBankLayout(options.course,layout,groundAt,options.reserved):[],options.preset??'estandar');group.add(banks.group);
-  const river = waterMaterial('river', PALETTES.jungla.background), sheet = waterMaterial('fall', PALETTES.jungla.background);
+  const sky = options.sky ?? PALETTES.jungla.background, river = waterMaterial('river', sky), sheet = waterMaterial('fall', sky);
   const upper = strip(layout.river, 0, layout.waterfallSegment, river);
   const falling = waterfall(layout.river, layout.waterfallSegment, sheet);
   const lower = strip(layout.river, layout.waterfallSegment + 1, layout.river.length - 1, river);

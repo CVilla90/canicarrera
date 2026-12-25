@@ -66,6 +66,8 @@ import { buildTrackFurniture as buildFurniture } from './TrackFurniture.ts';
 import { rockTrackMaterial } from './RockTrackWorld.ts';
 import { buildGraphRoad } from './GraphTrackPresentation.ts';
 import { buildGraphWorld } from './GraphWorld.ts';
+import { buildDarkGraphTrack, buildDarkTrack, type DarkTrackParts } from './DarkTrack.ts';
+import type { AirState } from './DarkForestAir.ts';
 import { graphSceneryCourse } from './GraphWorldLayout.ts';
 import { GraphPresentationTimeline, graphPresentationSample, type GraphPresentationSample } from './GraphPresentationTimeline.ts';
 import { PresentationTimeline, presentationSample, type PresentationSample } from './PresentationTimeline.ts';
@@ -123,6 +125,15 @@ export interface SceneSnapshot {
   /** Gap in metres between first and second. */
   battleGap: number | null;
   graphGap?: GraphBattleGap;
+}
+
+/** Where a marble is on the course the scenery was planned on. Both routes share the first one's stretch. */
+function graphCourseS(graph: TrackGraph, marble: { edgeId: string; localS: number }): number {
+  const start = graph.approach.length, branch = graph.branches.find((edge) => edge.spec.id === marble.edgeId);
+  if (branch) return start + marble.localS / branch.length * graph.branches[0].length;
+  if (marble.edgeId === graph.approach.spec.id) return marble.localS;
+  let offset = 0; for (const edge of graph.edges.values()) { if (edge === graph.exit) break; offset += edge.length; }
+  return offset + marble.localS;
 }
 
 const SECTION_LABELS: Record<string, string> = {
@@ -325,6 +336,7 @@ export class RaceScene {
     this.syncEnvironment();
     this.syncMarbleMaterials();
     this.world?.setPreset?.(effective.id);
+    this.darkTrack?.setPreset(effective.id);
     this.scenery?.setDetail(effective.detail);
     this.syncSurfaces();
     this.syncOverlayLayer();
@@ -484,7 +496,7 @@ export class RaceScene {
     if(grandPrixLayout) {
       this.grandPrix=buildGrandPrixVenue(this.track,spec,grandPrixLayout);
       this.scene.add(this.grandPrix.group);
-    } else {
+    } else if (!this.world.dark) {
     this.cast = buildCharacters(palette, this.track, spec.seed, {
       propExclusions:this.world.characterReservations,groundAt:this.world.characterGroundAt,
       exclusions: [
@@ -507,6 +519,7 @@ export class RaceScene {
       this.world.setPiece ? [this.world.setPiece.spectatorExclusion] : []), this.world.water);
     this.cameraPlanBuildMs = performance.now() - planStarted;
     // After the plan: shots are chosen against the same scene on every tier.
+    if (this.world.dark) { this.world.setPreset?.(this.preset.id); this.darkTrack?.setPreset(this.preset.id); }
     this.buildScenery(palette, grandPrixLayout ? grandPrixCoverSite(this.track, grandPrixLayout) : this.world.coverSite);
     this.syncPostFX();
     this.updateVisuals(0);
@@ -522,7 +535,7 @@ export class RaceScene {
     this.scene.fog=new Fog(palette.background,palette.fogNear,palette.fogFar);
     this.camera.far=palette.kind==='orbit'?6000:900;this.camera.updateProjectionMatrix();
     this.renderer.toneMappingExposure=palette.exposure;this.buildLights();this.syncEnvironment();
-    this.world=buildGraphWorld(this.graph,palette,spec.seed,this.preset.id,this.billboard!==null);
+    this.world=buildGraphWorld(this.graph,palette,spec.seed,this.preset.id,this.billboard!==null,this.sightlines());
     this.scene.add(this.world.group);
     if(palette.name==='magma') {
       this.cast=buildCharacters(palette,graphSceneryCourse(this.graph),spec.seed,{
@@ -534,7 +547,8 @@ export class RaceScene {
     this.attribution=buildAttribution(this.world.attribution,this.renderer.capabilities.getMaxAnisotropy(),this.billboard);
     this.scene.add(this.attribution.billboards);this.camera.add(this.attribution.endCard);this.attribution.resize(this.camera.aspect);
     this.broadcast=buildBroadcastOverlay(spec);this.broadcast.setLanguage(this.broadcastLanguage);this.camera.add(this.broadcast.group);
-    const road=buildGraphRoad(this.graph,palette);this.trackGroup=road.group;
+    if(this.world.dark) {this.darkTrack=buildDarkGraphTrack(this.graph,this.world.dark.forest);this.darkTrack.setPreset(this.preset.id);this.world.setPreset?.(this.preset.id);}
+    const road=this.darkTrack??buildGraphRoad(this.graph,palette);this.trackGroup=road.group;
     for(const [name,edge,s,color] of [
       ['graph-grid',this.graph.approach,3,palette.ringA],
       ['graph-finish',this.graph.exit,this.graph.finishLocalS,palette.finish],
@@ -554,7 +568,7 @@ export class RaceScene {
   private updateGraphVisuals(time:number):void {
     if(!(this.timeline instanceof GraphPresentationTimeline)||!(this.sim instanceof GraphRaceSim)||!this.graphSample||!this.graph)return;
     this.updateProbes(time);
-    const sample=this.timeline.sample(time,this.camera.aspect,this.graphSample);
+    const graph=this.graph,sample=this.timeline.sample(time,this.camera.aspect,this.graphSample);
     sample.marbles.forEach((pose,row)=>{this.marbleMeshes[row].position.copy(pose.position);this.marbleMeshes[row].quaternion.copy(pose.quaternion);});
     this.marbles?.updateGraphContacts(sample.marbles,this.graph);
     this.camera.position.copy(sample.camera.position);this.camera.quaternion.copy(sample.camera.quaternion);
@@ -564,6 +578,8 @@ export class RaceScene {
     this.broadcast?.resize(this.camera.aspect,this.camera.fov);this.broadcast?.update(sample.time,sample,this.timeline,this.broadcastPreview||this.exporting,caption);
     if(this.world?.motes)updateMotes(this.world.motes,sample.time,this.camera.position);
     this.updateScenery(sample.time);
+    const leaders=sample.standings.slice(0,2).map(id=>sample.marbles.find(m=>m.id===id)!);
+    this.updateAir(sample.time,leaders.map(m=>graphCourseS(graph,m)),leaders.map(m=>m.position));
     this.world?.updateSpace?.(sample.time,this.camera.position);
     if(this.cast) {
       const leader=sample.marbles.find(m=>m.id===sample.standings[0])!;
@@ -572,7 +588,7 @@ export class RaceScene {
       updateCharacters(this.cast,sample.time,physicalS);
     }
     this.attribution?.update(sample.time,this.sim.endTime,this.sim.phase==='finished');this.updateConfetti(sample.time);
-    this.updateLighting(sample.shotId, sample.standings.slice(0, 2).map(id => sample.marbles.find(m => m.id === id)!.position));
+    this.updateLighting(sample.shotId, leaders.map(m => m.position));
     if(this.onSnapshot&&performance.now()-this.lastSnapshotAt>=100){this.lastSnapshotAt=performance.now();this.onSnapshot(this.graphSnapshot(this.sim));}
   }
 
@@ -776,6 +792,7 @@ export class RaceScene {
     group.add(key);
     const rim = new DirectionalLight(palette.fillLight, palette.rimIntensity);
     rim.position.set(-40, 20, -30);
+    rim.name = 'world-rim-light';
     group.add(rim);
     const ambient = new AmbientLight(palette.fillLight, palette.ambientIntensity);
     ambient.name = 'world-ambient-light';
@@ -795,12 +812,13 @@ export class RaceScene {
     const palette = PALETTES[this.spec.palette], light = worldLight(palette.name, palette.kind === 'orbit');
     // Glass tubes in space cast nothing worth paying for.
     const mode = palette.kind === 'orbit' ? 'none' : this.preset.shadows;
-    this.sun.configure(mode, deviceProfile().constrained);
+    this.sun.configure(mode, deviceProfile().constrained, !!this.world?.dark);
     this.renderer.shadowMap.enabled = mode !== 'none';
     const shadowed = mode !== 'none', sky = (shadowed ? light.sky : 1) * (this.preset.env ? 1 : light.lowSky);
     (this.lightGroup.getObjectByName('world-key-light') as DirectionalLight).intensity = palette.keyIntensity * (shadowed ? light.sun : 1);
     (this.lightGroup.getObjectByName('world-sky-light') as HemisphereLight).intensity = palette.hemiIntensity * sky;
     (this.lightGroup.getObjectByName('world-ambient-light') as AmbientLight).intensity = palette.ambientIntensity * sky;
+    this.baseLight = { sun: palette.keyIntensity * (shadowed ? light.sun : 1), sky: palette.hemiIntensity * sky, ambient: palette.ambientIntensity * sky, rim: palette.rimIntensity };
     if (!shadowed) return;
     markShadowActors(this.scene);
     if (this.marbles) this.sun.excludeMoving(this.marbles.group);
@@ -822,6 +840,25 @@ export class RaceScene {
     this.scenery?.update(time);
   }
 
+  private darkTrack: DarkTrackParts | null = null;
+  private baseLight = { sun: 0, sky: 0, ambient: 0, rim: 0 };
+  private air: AirState | null = null;
+  private readonly airFocus = new Vector3();
+  /** Fog, light and travelling lamps of a world that changes along the way. */
+  private updateAir(time: number, along: readonly number[], positions: readonly Vector3[]): void {
+    const dark = this.world?.dark; if (!dark || !this.lightGroup || !along.length) return;
+    this.airFocus.set(0, 0, 0); for (const p of positions) this.airFocus.addScaledVector(p, 1 / positions.length);
+    const air = this.air = dark.parts.follow(time, along.reduce((sum, s) => sum + s, 0) / along.length, this.airFocus), fog = this.scene.fog as Fog;
+    fog.color.copy(air.fog); fog.near = air.near; fog.far = air.far; (this.scene.background as Color).copy(air.fog); this.scene.environmentIntensity = air.mirror;
+    const sky = this.lightGroup.getObjectByName('world-sky-light') as HemisphereLight, ambient = this.lightGroup.getObjectByName('world-ambient-light') as AmbientLight;
+    sky.color.copy(air.skyLight); sky.groundColor.copy(air.earthLight); sky.intensity = this.baseLight.sky * air.sky;
+    ambient.color.copy(air.skyLight); ambient.intensity = this.baseLight.ambient * air.sky;
+    // Low has no shadows to keep the sun out from under the leaves.
+    const shaded = this.renderer.shadowMap.enabled ? 1 : .16 + .5 * air.open;
+    (this.lightGroup.getObjectByName('world-key-light') as DirectionalLight).intensity = this.baseLight.sun * air.sun * shaded;
+    (this.lightGroup.getObjectByName('world-rim-light') as DirectionalLight).intensity = this.baseLight.rim * (1 - air.cave);
+  }
+
   /** Must run before a frame is posed: taking a panorama moves the scenery's clock. */
   private updateProbes(time: number): void {
     // Panoramas draw the scene, which warming up exists to delay.
@@ -835,6 +872,7 @@ export class RaceScene {
       });
       this.probePosition.y += PHYSICS.marbleRadius;
       this.updateScenery(at);
+      if (this.world?.dark) this.updateAir(at, sample.marbles.filter((marble, row) => leaders.includes('id' in marble ? marble.id : row)).map((marble) => 'edgeId' in marble ? graphCourseS(this.graph!, marble) : marble.s), [this.probePosition]);
       this.sun?.update(this.probePosition);
       return this.probePosition;
     });
@@ -944,7 +982,7 @@ export class RaceScene {
     const palette = PALETTES[this.spec.palette], light = worldLight(palette.name, palette.kind === 'orbit');
     this.postFX.setView({
       suns: this.sun.active, sunDirection: this.sun.sunDirection,
-      sunColor: this.sunColor.setHex(palette.keyLight), haze: light.haze,
+      sunColor: this.sunColor.setHex(palette.keyLight), haze: light.haze * (this.air?.sun ?? 1), openAir: !this.world?.dark,
       focus: this.camera.position.distanceTo(this.packCentre),
       // The main view stays sharp so every marble can be read; inserts are cinema.
       aperture: shotId === 'chase' || shotId.startsWith('chase-') || shotId === 'split-overview' ? 0 : .012,
@@ -1009,6 +1047,13 @@ export class RaceScene {
     const tubular = clamp(Math.round(track.total / 0.9), 240, 1600);
 
     if (palette.trackStyle === 'channel') {
+      if (this.world?.dark) {
+        this.darkTrack = buildDarkTrack(track, this.world.dark.forest);
+        group.add(this.darkTrack.group);
+        this.buildTrackFurniture(group, track, palette);
+        this.scene.add(group); this.trackGroup = group;
+        return;
+      }
       if (palette.name === 'jungla') {
         group.add(buildLogTrack(track));
         this.buildTrackFurniture(group, track, palette);
@@ -1142,6 +1187,7 @@ export class RaceScene {
     this.broadcast?.update(sample.time, sample, this.timeline!, this.broadcastPreview || this.exporting);
     if (this.world?.motes) updateMotes(this.world.motes, sample.time, this.camera.position);
     this.updateScenery(sample.time);
+    this.updateAir(sample.time, sample.subjectIds.map((id) => sample.marbles[id].s), sample.subjectIds.map((id) => sample.marbles[id].position));
     this.world?.updateSpace?.(sample.time, this.camera.position);
 
     // Driven by SIM TIME and the leader's position, never by a wall clock. That
@@ -1283,6 +1329,10 @@ export class RaceScene {
     }
     this.marbleMeshes = [];
     this.tubeMaterial = null;
+    this.darkTrack?.dispose();
+    this.darkTrack = null;
+    this.air = null;
+    this.scene.environmentIntensity = 1;
 
     // The environment is per palette, and the next race may well be a different
     // world. Leaking one prefiltered cubemap per race is the kind of thing that
@@ -1348,6 +1398,7 @@ export class RaceScene {
     }
     if (this.world) {
       this.scene.remove(this.world.group);
+      this.world.dark?.parts.dispose();
       const geometries = new Set<BufferGeometry>(), materials = new Set<Material>();
       this.world.group.traverse((object) => {
         if (object instanceof InstancedMesh) object.dispose();

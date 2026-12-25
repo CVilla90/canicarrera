@@ -468,3 +468,13 @@ ids stay `ligero`, `estandar` and `alto`; people see Low, Mid and High. A saved
   GPU's idle speed.
 - The export tier may be slower than real time; the live tier may not. That is
   why `liveQuality.ts` and `budget.ts` are separate.
+
+## Worlds with their own scenery (Dark Forest)
+
+- A world that needs more than props returns early from `buildWorld` and `buildGraphWorld`
+  with `WorldParts.dark`. Its layout is pure and seeded; the server may read the part in `shared/`.
+- Closed places have no sun: transparent surfaces there need `userData.receivesShadow`, and a
+  sprawling mesh needs `userData.hollow` or the camera check treats its box as solid.
+- Name dark meshes by material (`dark-trunk`, `dark-stone`, `dark-cave`, `dark-timber`):
+  `surfaceDetail` picks grain and relief from the name.
+- Everything there that moves reads the race clock and the marbles' positions, never the previous frame.

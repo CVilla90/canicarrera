@@ -4,7 +4,9 @@ import { InstancedMesh, Matrix4, Ray, Vector3, type Mesh } from 'three';
 interface Node { bounds: number[]; start: number; end: number; left: number; right: number }
 export class StaticVisibility {
   private readonly triangles: Float32Array;
-  private readonly ids: number[];
+  private readonly ids: Uint32Array;
+  /** Three times the middle of each triangle, one stretch per axis. */
+  private readonly centres: Float32Array;
   private readonly nodes: Node[] = [];
   private readonly ray = new Ray();
   private readonly a = new Vector3();
@@ -17,9 +19,12 @@ export class StaticVisibility {
   private readonly meshRanges: { start: number; end: number; name: string }[] = [];
 
   constructor(meshes: readonly Mesh[]) {
-    const triangles: number[] = [], local = new Matrix4(), matrix = new Matrix4(), v = new Vector3();
+    let total = 0;
+    for (const mesh of meshes) total += Math.floor((mesh.geometry.index?.count ?? mesh.geometry.getAttribute('position').count) / 3) * (mesh instanceof InstancedMesh ? mesh.count : 1);
+    const triangles = new Float32Array(total * 9); let used = 0;
+    const local = new Matrix4(), matrix = new Matrix4(), v = new Vector3();
     for (const mesh of meshes) {
-      const start = triangles.length / 9;
+      const start = used / 9;
       const position = mesh.geometry.getAttribute('position'), index = mesh.geometry.index;
       const instances = mesh instanceof InstancedMesh ? mesh.count : 1;
       for (let instance = 0; instance < instances; instance++) {
@@ -28,34 +33,54 @@ export class StaticVisibility {
         const count = index?.count ?? position.count;
         for (let i = 0; i + 2 < count; i += 3) for (let corner = 0; corner < 3; corner++) {
           v.fromBufferAttribute(position, index ? index.getX(i + corner) : i + corner).applyMatrix4(matrix);
-          triangles.push(v.x, v.y, v.z);
+          triangles[used++] = v.x; triangles[used++] = v.y; triangles[used++] = v.z;
         }
       }
-      this.meshRanges.push({ start, end: triangles.length / 9, name: mesh.name || mesh.parent?.name || 'unnamed mesh' });
+      this.meshRanges.push({ start, end: used / 9, name: mesh.name || mesh.parent?.name || 'unnamed mesh' });
     }
-    this.triangles = new Float32Array(triangles);
-    this.triangleCount = triangles.length / 9;
-    this.ids = Array.from({ length: this.triangleCount }, (_, i) => i);
+    this.triangles = triangles;
+    this.triangleCount = total;
+    this.ids = Uint32Array.from({ length: total }, (_, i) => i);
+    this.centres = new Float32Array(total * 3);
+    for (let i = 0; i < total; i++) for (let axis = 0; axis < 3; axis++) this.centres[axis * total + i] = triangles[i * 9 + axis] + triangles[i * 9 + axis + 3] + triangles[i * 9 + axis + 6];
     if (this.ids.length) this.build(0, this.ids.length);
   }
 
   private build(start: number, end: number): number {
-    const bounds = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-    for (let i = start; i < end; i++) for (let vertex = 0; vertex < 3; vertex++) for (let axis = 0; axis < 3; axis++) {
-      const value = this.triangles[this.ids[i] * 9 + vertex * 3 + axis];
-      bounds[axis] = Math.min(bounds[axis], value); bounds[axis + 3] = Math.max(bounds[axis + 3], value);
+    const { triangles, ids } = this;
+    let x0 = Infinity, y0 = Infinity, z0 = Infinity, x1 = -Infinity, y1 = -Infinity, z1 = -Infinity;
+    for (let i = start; i < end; i++) for (let at = ids[i] * 9, last = at + 9; at < last; at += 3) {
+      const x = triangles[at], y = triangles[at + 1], z = triangles[at + 2];
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; if (z < z0) z0 = z; if (z > z1) z1 = z;
     }
+    const bounds = [x0, y0, z0, x1, y1, z1];
     const id = this.nodes.length, node: Node = { bounds, start, end, left: -1, right: -1 };
     this.nodes.push(node);
     if (end - start <= 12) return id;
     let axis = 0;
     for (let i = 1; i < 3; i++) if (bounds[i + 3] - bounds[i] > bounds[axis + 3] - bounds[axis]) axis = i;
-    const centre = (triangle: number) => this.triangles[triangle * 9 + axis] + this.triangles[triangle * 9 + axis + 3] + this.triangles[triangle * 9 + axis + 6];
-    const sorted = this.ids.slice(start, end).sort((a, b) => centre(a) - centre(b) || a - b);
-    for (let i = 0; i < sorted.length; i++) this.ids[start + i] = sorted[i];
     const middle = (start + end) >>> 1;
+    this.halve(start, end - 1, middle, axis * this.triangleCount);
     node.left = this.build(start, middle); node.right = this.build(middle, end);
     return id;
+  }
+
+  /**
+   * Moves the smaller half of a stretch in front of `middle`. The halves need no
+   * order of their own, which is what makes this several times faster than a sort.
+   */
+  private halve(low: number, high: number, middle: number, axis: number): void {
+    const { ids, centres } = this;
+    while (low < high) {
+      const pivot = centres[axis + ids[(low + high) >>> 1]];
+      let i = low, j = high;
+      while (i <= j) {
+        while (centres[axis + ids[i]] < pivot) i++;
+        while (centres[axis + ids[j]] > pivot) j--;
+        if (i <= j) { const swap = ids[i]; ids[i] = ids[j]; ids[j] = swap; i++; j--; }
+      }
+      if (middle <= j) high = j; else if (middle >= i) low = i; else return;
+    }
   }
 
   blocked(from: Vector3, to: Vector3, endMargin = .01): boolean {

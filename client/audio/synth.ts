@@ -21,6 +21,7 @@
  * front of a user, and — the reason that matters commercially — there is no
  * recording for YouTube's Content ID to match against.
  */
+import { WILD_SECONDS, type WildCall } from '@shared/audio/wildScore.ts';
 import {
   SFX_SHAPES,
   type CrowdSwell,
@@ -1012,6 +1013,48 @@ export function scheduleCrowd(
   return sources;
 }
 
+// ---------------------------------------------------------------- the forest
+
+/** Calls share a few places to come from: a panner and an echo of their own for each would double the cost of an export. */
+function wildLane(ctx: BaseAudioContext, buses: AudioBuses, pan: number, echo: number): GainNode {
+  const seat = Math.round(pan * 2) / 2, key = `wild:${seat}:${echo}`, known = buses.drumSends.get(key);
+  if (known) return known;
+  const lane = ctx.createGain(), panner = ctx.createStereoPanner(), wet = ctx.createGain();
+  panner.pan.value = seat; wet.gain.value = echo;
+  // On the crowd's bus: this is the sound of the place, not of the race.
+  lane.connect(panner); panner.connect(buses.crowd); panner.connect(wet); wet.connect(buses.reverbSend);
+  buses.drumSends.set(key, lane);
+  return lane;
+}
+
+type Pulse = readonly [start: number, seconds: number, level: number];
+/** One animal call, drip or gust. */
+function playWild(ctx: BaseAudioContext, buses: AudioBuses, call: WildCall, at: number): void {
+  const { kind, pitch } = call, end = at + WILD_SECONDS[kind], loud = call.gain * 2.6;
+  const lane = wildLane(ctx, buses, call.pan, kind === 'drip' || kind === 'bats' ? 0.9 : kind === 'howler' || kind === 'macaw' ? 0.5 : 0.15);
+  const shape = (env: GainNode, pulses: readonly Pulse[]): void => { env.gain.setValueAtTime(0.0001, at); for (const [start, seconds, level] of pulses) { env.gain.setValueAtTime(0.0001, at + start); env.gain.exponentialRampToValueAtTime(level * loud, at + start + seconds * 0.25); env.gain.exponentialRampToValueAtTime(0.0001, at + start + seconds); } };
+  /** One oscillator for the whole call: `notes` slides its pitch while `pulses` opens and closes it. */
+  const voice = (type: OscillatorType, notes: readonly (readonly [number, number])[], pulses: readonly Pulse[], into: AudioNode = lane): void => {
+    const osc = ctx.createOscillator(), env = ctx.createGain(); osc.type = type; notes.forEach(([t, hertz], i) => { if (i) osc.frequency.exponentialRampToValueAtTime(hertz * pitch, at + t); else osc.frequency.setValueAtTime(hertz * pitch, at + t); });
+    shape(env, pulses); osc.connect(env); env.connect(into); osc.start(at); osc.stop(end + 0.02); };
+  const throat = (hertz: number, q: number): BiquadFilterNode => { const filter = ctx.createBiquadFilter(); filter.type = 'bandpass'; filter.frequency.value = hertz * pitch; filter.Q.value = q; filter.connect(lane); return filter; };
+  const breath = (type: BiquadFilterType, hertz: number, q: number, level: number, attack: number): void => {
+    const source = noiseSource(ctx, buses, at), filter = ctx.createBiquadFilter(), env = ctx.createGain(); filter.type = type; filter.frequency.value = hertz * pitch; filter.Q.value = q;
+    env.gain.setValueAtTime(0.0001, at); env.gain.exponentialRampToValueAtTime(level * loud, at + attack); env.gain.exponentialRampToValueAtTime(0.0001, end); source.connect(filter); filter.connect(env); env.connect(lane); source.stop(end + 0.02); };
+  switch (kind) {
+    case 'cricket': voice('sine', [[0, 4300], [0.55, 4180]], Array.from({ length: 6 }, (_, i): Pulse => [i * 0.085, 0.05, 0.16])); break;
+    case 'frog': voice('sine', [[0, 620], [0.13, 1240], [0.2, 820], [0.36, 1650]], [[0, 0.13, 0.4], [0.2, 0.16, 0.45]]); break;
+    // Two notes a rough interval apart: that is the rasp in the voice.
+    case 'macaw': { const mouth = throat(1500, 1.4); for (const [hertz, level] of [[640, 0.9], [683, 0.75]] as const) voice('sawtooth', [[0, hertz], [0.2, hertz * 1.36], [0.32, hertz], [0.62, hertz * 0.95]], [[0, 0.2, level], [0.32, 0.3, level]], mouth); break; }
+    case 'howler': { const mouth = throat(260, 1.8); mouth.frequency.setValueAtTime(260 * pitch, at); mouth.frequency.linearRampToValueAtTime(560 * pitch, at + 0.9); mouth.frequency.linearRampToValueAtTime(300 * pitch, end);
+      voice('sawtooth', [[0, 88], [1.9, 124]], [[0, 1.9, 0.9]], mouth); voice('sawtooth', [[0, 91], [1.9, 131]], [[0.06, 1.9, 0.7]], mouth); break; }
+    case 'leaves': breath('highpass', 2600, 0.4, 0.1, 1); break;
+    case 'drip': voice('sine', [[0, 900], [0.055, 2300], [0.06, 1500], [0.11, 2700]], [[0, 0.055, 0.5], [0.06, 0.05, 0.2]]); break;
+    case 'bats': voice('triangle', [[0, 7200], [0.34, 4900]], [0, 1, 2, 3].map((i): Pulse => [i * 0.085, 0.04, 0.24])); break;
+    case 'cavern': breath('lowpass', 260, 0.8, 1, 1.8); break;
+  }
+}
+
 // ---------------------------------------------------------------- scheduling
 
 /**
@@ -1043,6 +1086,11 @@ export function scheduleScore(
       const at = t0 + effect.t;
       if (at < ctx.currentTime) continue;
       playSfx(ctx, buses, effect, at);
+    }
+    for (const call of score.wild ?? []) {
+      if (call.t < window.from || call.t >= window.to) continue;
+      const at = t0 + call.t;
+      if (at >= ctx.currentTime) playWild(ctx, buses, call, at);
     }
   }
 }

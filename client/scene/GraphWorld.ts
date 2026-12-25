@@ -10,7 +10,9 @@ import { graphSceneryCourse } from './GraphWorldLayout.ts';
 import { buildSpaceWorld } from './SpaceWorld.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
 import { buildMagmaWorld, buildLavaLakeMesh, magmaMaterial } from './MagmaWorld.ts';
-import type { WorldParts } from './World.ts';
+import { buildDarkWorld, type WorldParts } from './World.ts';
+import { buildAttributionLayout } from './AttributionLayout.ts';
+import type { Sightline } from './GroundCoverLayout.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildWaterWorld } from './WaterWorld.ts';
 import { skyMaterial } from '../render/sky.ts';
@@ -28,7 +30,12 @@ function graphGrandstandGeometry():BufferGeometry {
   const geometry=mergeGeometries(parts)!;parts.forEach(g=>g.dispose());return geometry;
 }
 
-export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: string, preset: string, billboards=false): WorldParts {
+export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: string, preset: string, billboards=false, views?: readonly Sightline[]): WorldParts {
+  if (palette.name === 'selvaoscura') {
+    const course = graphSceneryCourse(graph), exit = course.finishS - graph.finishLocalS;
+    return buildDarkWorld(course, palette, seed, billboards ? (reserve) => buildAttributionLayout({ ...course, tubeRadius: graph.spec.halfWidth,
+      landmarks: [45, 100, exit + 50, exit + 110, course.finishS - 50].map((s) => ({ s })) }, seed, reserve) : null, exit + 12, views);
+  }
   const layout = buildGraphWorldLayout(graph, palette, seed, billboards), terrain = layout.terrain;
   const group = new Group(); group.name = 'graph-world';
   const sky = new Mesh(new SphereGeometry(Math.max(terrain.reach * 3, 500), 24, 16), skyMaterial(palette));

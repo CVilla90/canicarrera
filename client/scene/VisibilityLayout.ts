@@ -18,7 +18,8 @@ export function sceneShotValidator(timeline: PresentationTimeline, roots: Object
       meshes.push(object);
     });
   }
-  const boxes = meshes.filter(mesh => !('isInstancedMesh' in mesh) && mesh.geometry.attributes.position.count < 1000)
+  // Hollow or sprawling shapes are only ever hit by their real faces.
+  const boxes = meshes.filter(mesh => !('isInstancedMesh' in mesh) && !mesh.userData.hollow && mesh.geometry.attributes.position.count < 1000)
     .map(mesh => new Box3().setFromObject(mesh).expandByScalar(.35));
   const camera = new PerspectiveCamera(58, 16 / 9, .1, 900);
   const visibility = new StaticVisibility(meshes), projected = new Vector3();

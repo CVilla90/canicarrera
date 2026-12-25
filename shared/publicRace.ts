@@ -1,4 +1,5 @@
 /** Public race variants. A graph is never treated as a single spline. */
+import { caveEntry, wildCalls } from './audio/wildScore.ts';
 import type { ArchetypeName, GeneratorVersion, PaletteName, RaceSpec } from './spec.ts';
 import { generateSpec } from './generator.ts';
 import { GraphRaceSim, type GraphRaceSpec } from './graphSim.ts';
@@ -84,10 +85,15 @@ export function createSimulation(spec:PublicRaceSpec) {
 export function buildRaceScore(spec:PublicRaceSpec, summary:PublicRaceSummary, options:ScoreOptions={}) {
   if(isGraphRace(spec)) {
     if(!('overtakes' in summary))throw Error('Graph score needs graph observation');
-    return buildGraphScore(spec,summary,options);
+    const score=buildGraphScore(spec,summary,options);
+    // On a split course the cave always starts a little after the routes meet again.
+    if(spec.palette==='selvaoscura')score.wild=wildCalls(spec.seed,score.duration,(summary.events.find(e=>e.kind==='merge')?.t??Infinity)+1.5);
+    return score;
   }
   if('overtakes' in summary)throw Error('Legacy score needs legacy observation');
-  return buildScore(spec,summary,options);
+  const score=buildScore(spec,summary,options);
+  if(spec.palette==='selvaoscura')score.wild=wildCalls(spec.seed,score.duration,caveEntry(spec));
+  return score;
 }
 
 export function curateRaces(options:PublicGenerateOptions & { seeds:string[];budgetMs?:number;exploration?:boolean;now?:()=>number }) {

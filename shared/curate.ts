@@ -9,6 +9,8 @@
 import { generateSpec, type GenerateOptions } from './generator.ts';
 import { simulate, type SimSummary } from './sim.ts';
 import { remap } from './vec3.ts';
+import { buildTrack } from './track.ts';
+import { forestPoints, planCave } from './darkForest.ts';
 import type { RaceMetrics, RaceSpec } from './spec.ts';
 
 /** What a good race looks like, as numbers. Tuned by hand; later, by data. */
@@ -73,6 +75,11 @@ export function scoreRace(m: RaceMetrics, durationShift = 0): Scored {
   return { score, parts };
 }
 
+function hasCave(spec: RaceSpec): boolean {
+  const track = buildTrack(spec.track);
+  return planCave(forestPoints(track.total, (s) => track.table.frameAt(s)), track.finishS) !== null;
+}
+
 export interface Candidate {
   seed: string;
   spec: RaceSpec;
@@ -108,8 +115,11 @@ export function curate(opts: CurateOptions): CurationResult {
 
   const evaluate = (seed: string): Candidate => {
     const spec = generateSpec(seed, generateOptions);
-    const summary = simulate(spec);
-    return { seed, spec, summary, scored: scoreRace(summary.metrics, spec.generator === 6 ? 20 : 0) };
+    const summary = simulate(spec), scored = scoreRace(summary.metrics, spec.generator >= 6 ? 20 : 0);
+    // Half the Dark Forest is its cave, and not every course leaves room for one.
+    // Any race with a cave beats every race without.
+    if (spec.palette === 'selvaoscura') { scored.parts.cave = hasCave(spec) ? 1 : 0; if (!scored.parts.cave) scored.score *= .1; }
+    return { seed, spec, summary, scored };
   };
 
   if (exploration) {

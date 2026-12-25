@@ -426,6 +426,54 @@ export const PALETTES: Record<PaletteName, Palette> = {
     characters: ['mono', 'tucan'],
   },
 
+  /**
+   * Under the trees of a tall rainforest, then under the ground.
+   *
+   * Almost no light reaches the floor, so the light levels here are for the
+   * forest's deep shade. `scene/DarkForestAir.ts` moves them between daylight at
+   * the treetops and the dark of the cave.
+   */
+  selvaoscura: {
+    ...SURFACE,
+    name: 'selvaoscura',
+    label: 'Selva Oscura',
+    trackColor: 0x6b4a30,
+    kerbs: false,
+    background: 0x16302c,
+    skyHigh: 0x0c1c1a,
+    fogNear: 14,
+    fogFar: 150,
+    keyIntensity: 3.4,
+    hemiIntensity: .62,
+    ambientIntensity: .1,
+    rimIntensity: .2,
+    exposure: .72,
+    glass: 0xbfe8d0,
+    glassOpacity: 0.13,
+    wire: 0x4f7a5a,
+    ringA: 0x6fe0b0,
+    ringB: 0xf0c060,
+    finish: 0xffc861,
+    star: 0xcfe8c0,
+    marbleSat: 0.9,
+    marbleLight: 0.58,
+    keyLight: 0xffe9b0,
+    fillLight: 0x7fb8b0,
+    groundLight: 0x1d2a18,
+    ground: 0x2c3420,
+    groundRelief: 1.6,
+    // Everything that stands here comes from the world's own layout.
+    props: 'none',
+    propColor: 0x2f4a2c,
+    propCount: 0,
+    motes: 'spores',
+    moteColor: 0xb8ffc8,
+    moteCount: 260,
+    // Its spectators need perches of their own: see `DarkForestCast.ts`.
+    characters: [],
+    characterCount: 0,
+  },
+
   desierto: {
     ...SURFACE,
     trackStyle: 'road',
@@ -540,6 +588,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
 export const PALETTE_NAMES: readonly PaletteName[] = ['neon','citrico','hielo','magma','bruma','arcade','jungla','desierto','glaciar','grandprix'];
 /** Public worlds for new generation. Historic orbital IDs remain replay aliases. */
 export const PUBLIC_WORLD_NAMES: readonly PaletteName[] = ['space','jungla','desierto','glaciar','magma','grandprix'];
+/** The same roll from generator 7 on. Also frozen: a longer list needs a new version. */
+export const WORLD_NAMES_V7: readonly PaletteName[] = [...PUBLIC_WORLD_NAMES, 'selvaoscura'];
 export const ALL_WORLD_NAMES = Object.keys(PALETTES) as PaletteName[];
 
 /**

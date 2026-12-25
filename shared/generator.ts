@@ -22,7 +22,7 @@ import {
   type Segment,
   type TrackSpec,
 } from './spec.ts';
-import { MARBLE_NAMES, PALETTES, PALETTE_NAMES, PUBLIC_WORLD_NAMES } from './palette.ts';
+import { MARBLE_NAMES, PALETTES, PALETTE_NAMES, PUBLIC_WORLD_NAMES, WORLD_NAMES_V7 } from './palette.ts';
 import { simulate } from './sim.ts';
 import { buildTrack, selfIntersects } from './track.ts';
 import { buildCircuitTrack } from './circuitGenerator.ts';
@@ -269,7 +269,7 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
   // Freeze both ordering and meta draw consumption for every existing seed.
   // Circuit is opt-in in v4; fully random distribution intentionally stays stable.
   const archetype = opts.archetype ?? meta.pick(LEGACY_ARCHETYPE_NAMES);
-  const palette = opts.palette ?? meta.pick(generator === 6 ? PUBLIC_WORLD_NAMES : PALETTE_NAMES);
+  const palette = opts.palette ?? meta.pick(generator === 7 ? WORLD_NAMES_V7 : generator === 6 ? PUBLIC_WORLD_NAMES : PALETTE_NAMES);
 
   let track: TrackSpec | null = archetype === 'circuito' ? buildCircuitTrack(seed) : null;
   for (let attempt = 0; archetype !== 'circuito' && attempt < 8; attempt++) {
@@ -301,7 +301,7 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
     track,
     marbles,
   };
-  return generator === 6 ? extendRace(spec) : spec;
+  return generator >= 6 ? extendRace(spec) : spec;
 }
 
 /** Stretch the existing course rather than adding twenty seconds of dead straight.

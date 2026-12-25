@@ -22,6 +22,8 @@ export interface EffectsView {
   sunColor: Color;
   /** How much light the air itself scatters. 0 is a vacuum. */
   haze: number;
+  /** False under a closed canopy: no shafts where no shadow map reaches. */
+  openAir?: boolean;
   /** Metres to the subject. */
   focus: number;
   /** Lens blur strength; 0 keeps everything sharp. */
@@ -41,7 +43,7 @@ const DEPTH = /* glsl */ `
 const GATHER = /* glsl */ `
   varying vec2 vUv;
   ${DEPTH}
-  uniform vec2 uTexel; uniform float uScale, uFrame, uHaze, uMaps;
+  uniform vec2 uTexel; uniform float uScale, uFrame, uHaze, uMaps, uOpenAir;
   uniform mat4 uCameraWorld, uSunMatrix0, uSunMatrix1;
   uniform vec3 uSun;
   #ifdef SUNS
@@ -53,10 +55,10 @@ const GATHER = /* glsl */ `
   float sunAt(vec3 world) {
     vec3 a = (uSunMatrix0 * vec4(world, 1.)).xyz;
     if (all(greaterThan(a.xy, vec2(.01))) && all(lessThan(a.xy, vec2(.99))) && a.z < 1.) return textureLod(uSunMap0, a, 0.);
-    if (uMaps < 1.5) return 1.;
+    if (uMaps < 1.5) return uOpenAir;
     vec3 b = (uSunMatrix1 * vec4(world, 1.)).xyz;
     if (all(greaterThan(b.xy, vec2(.01))) && all(lessThan(b.xy, vec2(.99))) && b.z < 1.) return textureLod(uSunMap1, b, 0.);
-    return 1.;
+    return uOpenAir;
   }
   #endif
 
@@ -178,7 +180,7 @@ export class ScreenEffects {
   private readonly lit = target(LinearFilter);
   private lens: WebGLRenderTarget | null = null;
   private readonly gather = pass(GATHER, { uDepth: null, uInverseProjection: new Matrix4(), uTexel: new Vector2(),
-    uScale: 1, uFrame: 0, uHaze: 0, uMaps: 0, uCameraWorld: new Matrix4(), uSunMatrix0: new Matrix4(),
+    uScale: 1, uFrame: 0, uHaze: 0, uMaps: 0, uOpenAir: 1, uCameraWorld: new Matrix4(), uSunMatrix0: new Matrix4(),
     uSunMatrix1: new Matrix4(), uSun: new Vector3(), uSunMap0: null, uSunMap1: null });
   private readonly smooth = pass(SMOOTH, { uSource: null, uStep: new Vector2() });
   private readonly apply = pass(APPLY, { uDepth: null, uInverseProjection: new Matrix4(), uScene: null, uEffects: null,
@@ -206,7 +208,7 @@ export class ScreenEffects {
     if (('SUNS' in this.gather.defines) !== suns.length > 0) {
       this.gather.defines = suns.length ? { SUNS: 1 } : {}; this.gather.needsUpdate = true;
     }
-    g.uMaps.value = suns.length; g.uHaze.value = view.haze;
+    g.uMaps.value = suns.length; g.uHaze.value = view.haze; g.uOpenAir.value = view.openAir === false ? 0 : 1;
     if (suns[0]) { g.uSunMatrix0.value.copy(suns[0].shadow.matrix); g.uSunMap0.value = suns[0].shadow.map!.depthTexture; }
     if (suns[1]) { g.uSunMatrix1.value.copy(suns[1].shadow.matrix); g.uSunMap1.value = suns[1].shadow.map!.depthTexture; }
     else g.uSunMap1.value = g.uSunMap0.value;

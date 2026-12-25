@@ -31,9 +31,10 @@ export const SIM_VERSION = 1;
  * existing fully-expanded race specs still replay without any physics change.
  * v4 — opt-in open Circuit grammar. Seeded unversioned requests still use v3;
  * new unseeded requests select v4 and shared URLs carry the actual version.
+ * v7 — v6 with the Dark Forest in the world roll. Same tracks, same marbles.
  */
-export const GENERATOR_VERSION = 6;
-export type GeneratorVersion = 3 | 4 | 6;
+export const GENERATOR_VERSION = 7;
+export type GeneratorVersion = 3 | 4 | 6 | 7;
 
 // ---------------------------------------------------------------- track
 
@@ -174,6 +175,7 @@ export type PaletteName =
   | 'arcade'
   // Surface worlds — gradient sky, terrain, scenery, drifting motes.
   | 'jungla'
+  | 'selvaoscura'
   | 'desierto'
   | 'glaciar'
   | 'grandprix';

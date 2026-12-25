@@ -32,6 +32,7 @@
  * match, ships as a few kilobytes of arithmetic instead of megabytes of audio,
  * and is deterministic for free.
  */
+import type { WildCall } from './wildScore.ts';
 import { COUNTDOWN, type SimEvent, type SimSummary, type TensionSample } from '../sim.ts';
 import { COSMETIC, stream, type Rng } from '../rng.ts';
 import { clamp } from '../vec3.ts';
@@ -243,6 +244,8 @@ export interface Score {
   music: MusicNote[];
   sfx: SfxHit[];
   crowd: CrowdSwell[];
+  /** Animal calls, only in the worlds that have them. */
+  wild?: WildCall[];
 }
 
 /**

@@ -52,9 +52,12 @@ import {
 import type { Palette } from '@shared/palette.ts';
 import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
-import { buildPropLayout, type PropExclusionZone, type GroundHeightAt } from './WorldLayout.ts';
+import { forestPoints, planForest } from '@shared/darkForest.ts';
+import { buildPropLayout, type PropExclusionZone, type GroundHeightAt, type SceneryCourse } from './WorldLayout.ts';
+import { buildDarkForestLayout, type DarkForest } from './DarkForestLayout.ts';
+import { buildDarkForest, PLANNING, type DarkForestParts } from './DarkForestWorld.ts';
 import { buildTerrainHeightfield, withTerrainHeight } from './TerrainLayout.ts';
-import type { CoverSite } from './GroundCoverLayout.ts';
+import type { CoverSite, Sightline } from './GroundCoverLayout.ts';
 import { buildJungleLayout } from './JungleLayout.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
 import { buildWaterFeatureLayout, carvedWaterHeight, type WaterFeatureLayout } from './WaterFeatureLayout.ts';
@@ -71,6 +74,7 @@ import type { GrandPrixLayout } from './GrandPrixLayout.ts';
 import {
   buildAttributionLayout,
   type AttributionLayout,
+  type AttributionLayoutOptions,
 } from './AttributionLayout.ts';
 import {
   buildDesertMineTunnelLayout,
@@ -100,6 +104,25 @@ export interface WorldParts {
   updateForest?: (time: number) => void;
   updateVolcanoes?: (time: number) => void;
   updateSpace?: (time: number, camera: Vector3) => void;
+  /** The Dark Forest, whose light and track follow its own layout. */
+  dark?: { forest: DarkForest; parts: DarkForestParts };
+}
+
+/** The Dark Forest on either kind of course. Built for planning; the scene sets the tier once shots are chosen. */
+export function buildDarkWorld(course: SceneryCourse, palette: Palette, seed: string, signs: ((options: AttributionLayoutOptions) => AttributionLayout) | null, earliestCave?: number, views?: readonly Sightline[]): WorldParts {
+  const group = new Group(); group.name = 'world';
+  const plan = planForest(forestPoints(course.total, (s) => course.table.frameAt(s)), course.total, course.finishS, earliestCave);
+  // Signs stand on the forest floor: not up in the crowns, and not where the cave wall is.
+  const attribution = signs?.({ exclusions: [{ startS: 0, endS: plan.treetopEnd + 12 }, { startS: (plan.cave?.mouthS ?? course.total) - 34, endS: course.total }] }) ?? { billboards: [], propExclusions: [], spectatorExclusions: [] };
+  const forest = buildDarkForestLayout(course, seed, { earliestCave, reserved: attribution.propExclusions, arcs: attribution.spectatorExclusions, views }), parts = buildDarkForest(forest, PLANNING);
+  group.add(parts.group);
+  const motes = moteField(palette, seed); if (motes) group.add(motes.points);
+  // Only the part of the course under open air: nothing grows over the cave that anyone could see.
+  const above = forest.points.filter((p) => p.s <= (forest.mouth?.s ?? course.total)).map(({ x, z }) => ({ x, z })), { mouth } = forest;
+  const coverSite: CoverSite = { course: { ...course, clearancePlan: above }, groundAt: forest.terrain.meshHeightAt,
+    exclusions: [...forest.exclusions, ...attribution.propExclusions, ...(mouth ? [{ points: [{ x: mouth.x + mouth.hx * 6, z: mouth.z + mouth.hz * 6 }], radius: 19 }] : [])] };
+  return { group, motes, coverSite, setPiece: null, attribution, water: forest.water, setPreset: parts.setPreset, updateForest: parts.update, dark: { forest, parts },
+    characterReservations: [...forest.exclusions, ...attribution.propExclusions], characterGroundAt: forest.terrain.meshHeightAt };
 }
 
 /**
@@ -304,6 +327,35 @@ function moteDrift(palette: Palette): Vector3 {
     default:
       return new Vector3();
   }
+}
+
+function moteField(palette: Palette, seed: string): WorldParts['motes'] {
+  if (palette.motes === 'none' || palette.moteCount <= 0) return null;
+  const rng = stream(seed, COSMETIC.motes);
+  const span = 90;
+  const count = palette.moteCount;
+  const array = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    array[3 * i] = rng.range(-span, span);
+    array[3 * i + 1] = rng.range(-span, span);
+    array[3 * i + 2] = rng.range(-span, span);
+  }
+  const geo = new BufferGeometry();
+  geo.setAttribute('position', new BufferAttribute(array, 3));
+  const points = new Points(
+    geo,
+    new PointsMaterial({
+      color: palette.moteColor,
+      size: moteSize(palette),
+      transparent: true,
+      opacity: palette.motes === 'sand' ? 0.45 : 0.8,
+      depthWrite: false,
+      // Motes must NOT be fogged out: they are the nearest thing in the
+      // frame and the whole point is that they pass the camera.
+      fog: false,
+    }),
+  );
+  return { points, drift: moteDrift(palette), span, initial: array.slice() };
 }
 
 const vector = (value: LayoutVec3): Vector3 => new Vector3(value.x, value.y, value.z);
@@ -731,6 +783,7 @@ export function buildWorld(
   seed: string,
   options: { billboards?: boolean; grandPrix?:GrandPrixLayout; preset?: string } = {},
 ): WorldParts {
+  if (palette.name === 'selvaoscura') return buildDarkWorld(track, palette, seed, options.billboards ? (reserve) => buildAttributionLayout(track, seed, reserve) : null);
   const group = new Group();
   group.name = 'world';
   const baseTerrain = palette.kind === 'surface'
@@ -951,35 +1004,7 @@ export function buildWorld(
   }
 
   // ---- atmosphere
-  let motes: WorldParts['motes'] = null;
-  if (palette.motes !== 'none' && palette.moteCount > 0) {
-    const rng = stream(seed, COSMETIC.motes);
-    const span = 90;
-    const count = palette.moteCount;
-    const array = new Float32Array(count * 3);
-    for (let i = 0; i < count; i++) {
-      array[3 * i] = rng.range(-span, span);
-      array[3 * i + 1] = rng.range(-span, span);
-      array[3 * i + 2] = rng.range(-span, span);
-    }
-    const geo = new BufferGeometry();
-    geo.setAttribute('position', new BufferAttribute(array, 3));
-    const points = new Points(
-      geo,
-      new PointsMaterial({
-        color: palette.moteColor,
-        size: moteSize(palette),
-        transparent: true,
-        opacity: palette.motes === 'sand' ? 0.45 : 0.8,
-        depthWrite: false,
-        // Motes must NOT be fogged out: they are the nearest thing in the
-        // frame and the whole point is that they pass the camera.
-        fog: false,
-      }),
-    );
-    group.add(points);
-    motes = { points, drift: moteDrift(palette), span, initial: array.slice() };
-  }
+  const motes = moteField(palette, seed); if (motes) group.add(motes.points);
 
   const coverSite: CoverSite = { course: track,
     groundAt: water ? withTerrainHeight(surfaceTerrain, groundHeightAt).meshHeightAt : surfaceTerrain.meshHeightAt,

@@ -105,10 +105,10 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
       await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(oldSeed)} && window.__canicarrera?.isRunning`,120000,'configured race');
       const configured=await state();assert.equal(configured.spec.palette,'grandprix');assert.equal(configured.spec.archetype,'circuito');
-      assert.equal(configured.spec.generator,6);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
+      assert.equal(configured.spec.generator,7);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
       passed(`${width}px setup: GP default, explicit Random/legacy choices, Cancel, and configured start`);
       await click('nueva carrera|new race');
-      assert.deepEqual(await evaluate(page,`[...document.getElementById('race-world').options].map(o=>o.value)`),['','space','jungla','desierto','glaciar','magma','grandprix']);
+      assert.deepEqual(await evaluate(page,`[...document.getElementById('race-world').options].map(o=>o.value)`),['','space','jungla','selvaoscura','desierto','glaciar','magma','grandprix']);
       await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','rock');
       const beforeBranch=(await state()).spec.seed;await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(beforeBranch)} && window.__canicarrera?.isRunning`,120000,'configured public branch');

@@ -83,6 +83,7 @@ export function RaceSetupPanel({
           <option value="">{t('setup.random')}</option>
             <option value="space">{t('setup.world.space')}</option>
             <option value="jungla">{t('setup.world.jungla')}</option>
+            <option value="selvaoscura">{t('setup.world.selvaoscura')}</option>
             <option value="desierto">{t('setup.world.desierto')}</option>
             <option value="glaciar">{t('setup.world.glaciar')}</option>
             <option value="magma">{t('setup.world.magma')}</option>

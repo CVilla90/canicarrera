@@ -39,6 +39,8 @@ interface Surface extends Layer {
   strata?: number;
   /** Large patches of other colours, so land is not one flat tone. */
   patches?: readonly [number, number];
+  /** The second layer is chosen by the mesh's own `aBlend`, not by steepness, and keeps its colour. */
+  blend?: boolean;
 }
 
 const ROCK: Layer = { photo: 'rock', metres: 5.5, hue: .35, relief: 1.1 };
@@ -63,11 +65,24 @@ const SURFACES = {
     cliff: { ...ROCK, metres: 9, hue: .1, relief: 1.3, tint: 0x3b3438 }, patches: [0x6e6262, 0x3d3639] },
   meadow: { photo: 'grass', metres: 4.2, hue: .22, relief: .9, grain: 9, bump: .008,
     cliff: { ...ROCK, tint: 0x7c7358 }, patches: [0x7c8a4c, 0x4c6b38] },
+  // The Dark Forest. Its meshes carry their own shade, so tints stay close to white.
+  darkFloor: { photo: 'forest', metres: 6.5, hue: .55, relief: 1.5, grain: 4.5, bump: .02,
+    steep: .74, cliff: { ...ROCK, metres: 7, hue: .2, relief: 1.3, tint: 0x3f4238 }, patches: [0x3a2c1c, 0x2c4220] },
+  darkBark: { photo: 'bark', metres: 2.6, hue: .4, relief: 1.6, grain: 4, bump: .03 },
+  darkStone: { ...ROCK, metres: 3.4, hue: .08, relief: 1.3, grain: 5, bump: .02 },
+  darkCave: { ...ROCK, metres: 6.5, hue: .22, relief: 1.7, grain: 2.2, bump: .05 },
+  darkTimber: { photo: 'wood', metres: 1.8, hue: .3, relief: .9, grain: 9, bump: .008 },
+  trackWoodMud: { photo: 'wood', metres: 2.4, hue: .1, relief: .5, grain: 9, bump: .008, uv: true, blend: true, cliff: { photo: 'forest', metres: 2.6, hue: .35, relief: 1.1, tint: 0xffffff } },
+  trackMudStone: { photo: 'forest', metres: 2.6, hue: .35, relief: 1.1, grain: 8, bump: .012, uv: true, blend: true, cliff: { ...ROCK, metres: 2.8, hue: .08, relief: .9, tint: 0xffffff } },
+  trackStoneRock: { ...ROCK, metres: 2.8, hue: .08, relief: .9, grain: 8, bump: .012, uv: true, blend: true, cliff: { ...ROCK, metres: 4.2, hue: .3, relief: 1.4, tint: 0xffffff } },
+  ridgeWoodMud: { photo: 'bark', metres: 2, hue: .5, relief: 1.5, grain: 6, bump: .02, blend: true, cliff: { photo: 'forest', metres: 4, hue: .5, relief: 1.6, tint: 0xffffff } },
+  ridgeMudStone: { photo: 'forest', metres: 4, hue: .5, relief: 1.6, grain: 5, bump: .02, blend: true, cliff: { ...ROCK, metres: 3.4, hue: .08, relief: 1.2, tint: 0xffffff } },
+  ridgeStoneRock: { ...ROCK, metres: 3.4, hue: .08, relief: 1.2, grain: 5, bump: .02, blend: true, cliff: { ...ROCK, metres: 5.5, hue: .22, relief: 1.7, tint: 0xffffff } },
 } as const satisfies Record<string, Surface>;
 type SurfaceKey = keyof typeof SURFACES;
 
 const GROUND: Partial<Record<PaletteName, SurfaceKey>> = {
-  jungla: 'jungleFloor', desierto: 'dunes', glaciar: 'snowfield', magma: 'ash', grandprix: 'meadow' };
+  jungla: 'jungleFloor', selvaoscura: 'darkFloor', desierto: 'dunes', glaciar: 'snowfield', magma: 'ash', grandprix: 'meadow' };
 
 interface Handles {
   level: { value: number };
@@ -97,10 +112,10 @@ function detail(material: MeshStandardMaterial, key: SurfaceKey): void {
       shader.uniforms[`uPhoto${i}`] = photo.color; shader.uniforms[`uRelief${i}`] = photo.relief;
       shader.uniforms[`uMean${i}`] = mean[i];
     });
-    if (cliff) shader.uniforms.uCliffTint = tint(cliff.tint);
+    if (cliff && !surface.blend) shader.uniforms.uCliffTint = tint(cliff.tint);
     if (surface.patches) { shader.uniforms.uPatchA = tint(surface.patches[0]); shader.uniforms.uPatchB = tint(surface.patches[1]); }
 
-    shader.vertexShader = 'varying vec3 vDetailPosition; varying vec3 vDetailNormal; varying vec2 vDetailUv;\n'
+    shader.vertexShader = `varying vec3 vDetailPosition; varying vec3 vDetailNormal; varying vec2 vDetailUv;\n${surface.blend ? 'attribute float aBlend; varying float vBlend;\n' : ''}`
       + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
         mat4 detailMatrix = modelMatrix;
         #ifdef USE_INSTANCING
@@ -108,13 +123,13 @@ function detail(material: MeshStandardMaterial, key: SurfaceKey): void {
         #endif
         vDetailPosition = (detailMatrix * vec4(position, 1.)).xyz;
         vDetailNormal = mat3(detailMatrix) * objectNormal;
-        vDetailUv = ${surface.uv ? 'uv.yx' : 'vec2(0.)'};`);
+        vDetailUv = ${surface.uv ? 'uv.yx' : 'vec2(0.)'}; ${surface.blend ? 'vBlend = aBlend;' : ''}`);
 
     shader.fragmentShader = /* glsl */ `
       varying vec3 vDetailPosition; varying vec3 vDetailNormal; varying vec2 vDetailUv;
-      uniform float uSurfaceLevel;
+      uniform float uSurfaceLevel; ${surface.blend ? 'varying float vBlend;' : ''}
       ${layers.map((_, i) => `uniform sampler2D uPhoto${i}, uRelief${i}; uniform vec4 uMean${i};`).join('\n')}
-      ${cliff ? 'uniform vec3 uCliffTint;' : ''} ${surface.patches ? 'uniform vec3 uPatchA, uPatchB;' : ''}
+      ${cliff && !surface.blend ? 'uniform vec3 uCliffTint;' : ''} ${surface.patches ? 'uniform vec3 uPatchA, uPatchB;' : ''}
       uniform sampler2D uNoise;
       ${NOISE_GLSL}
       vec3 detailBump = vec3(0.); float detailRough = 0.;
@@ -162,7 +177,12 @@ function detail(material: MeshStandardMaterial, key: SurfaceKey): void {
           float land = detailNoise(vDetailPosition * .045) * .65 + detailNoise(vDetailPosition * .13 + 9.) * .35;
           diffuseColor.rgb = mix(diffuseColor.rgb, uPatchA, smoothstep(.5, .74, land) * .6);
           diffuseColor.rgb = mix(diffuseColor.rgb, uPatchB, smoothstep(.5, .26, land) * .6);` : ''}
-        ${cliff ? /* glsl */ `
+        ${surface.blend ? /* glsl */ `
+          // Two materials meeting: the seam wanders instead of running straight across the track.
+          float ragged = detailNoise(vDetailPosition * 1.3) * .6 + broad * .4;
+          float steep = smoothstep(.36, .64, vBlend + (ragged - .5) * .9 * (1. - abs(vBlend * 2. - 1.)));
+          vec3 cliffColor = diffuseColor.rgb * (.85 + .3 * broad);` : ''}
+        ${cliff && !surface.blend ? /* glsl */ `
           // Steep land sheds its soil. The noise keeps the border from being a contour line.
           float ragged = detailNoise(vDetailPosition * 1.1) * .6 + broad * .4;
           float steep = smoothstep(${f(surface.steep ?? .78)}, ${f((surface.steep ?? .78) - .12)}, abs(detailUp.y) + (ragged - .5) * .26);
@@ -209,11 +229,15 @@ function detail(material: MeshStandardMaterial, key: SurfaceKey): void {
       }
     `);
   };
-  material.customProgramCacheKey = () => `${cacheKey}:surface-detail-v3:${key}`;
+  material.customProgramCacheKey = () => `${cacheKey}:surface-detail-v4:${key}`;
   material.needsUpdate = true;
 }
 
+const DARK: readonly [RegExp, SurfaceKey][] = [[/^dark-trunk/, 'darkBark'], [/^dark-(temple|gate|stone|head|torch)/, 'darkStone'],
+  [/^dark-(cave|spikes)/, 'darkCave'], [/^dark-timber/, 'darkTimber']];
+
 function surfaceFor(name: string, world: PaletteName): SurfaceKey | undefined {
+  if (name.startsWith('dark-')) return /^dark-track:(\w+)/.exec(name)?.[1] as SurfaceKey | undefined ?? DARK.find(([part]) => part.test(name))?.[1];
   if (/terrain-ground|graph-all-edge-terrain|gp-graded-earth|gp-connected-verge/.test(name)) return GROUND[world];
   if (/railway-running-bed|railway-ballast/.test(name)) return world === 'desierto' ? 'packedSand' : 'gravel';
   if (/asphalt/.test(name)) return 'asphalt';
@@ -236,7 +260,7 @@ export function improveSceneSurfaces(root: Object3D, world: PaletteName): void {
     const key = surfaceFor(object.name, world);
     if (!key) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof MeshStandardMaterial && !material.transparent && (!material.vertexColors || /^gp-/.test(object.name))) detail(material, key);
+      if (material instanceof MeshStandardMaterial && !material.transparent && (!material.vertexColors || /^(gp|dark)-/.test(object.name))) detail(material, key);
     }
   });
 }

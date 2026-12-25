@@ -14,6 +14,7 @@ import { testPublicGraph } from './test-public-graph.ts';
 import { testTunnelMountain } from './test-tunnel-mountain.ts';
 import { testPresentation } from './test-presentation.ts';
 import { testJungle } from './test-jungle.ts';
+import { testDarkForest } from './test-dark-forest.ts';
 import { testGraphicsTiers } from './test-graphics-tiers.ts';
 import { testExportLifecycle } from './test-export-lifecycle.ts';
 
@@ -34,6 +35,7 @@ export const SUITES: readonly { name: string; run: (check: Check) => void | Prom
   { name: 'tunnel-mountain', run: testTunnelMountain },
   { name: 'presentation', run: testPresentation },
   { name: 'jungle', run: testJungle },
+  { name: 'dark-forest', run: testDarkForest },
   { name: 'graphics-tiers', run: testGraphicsTiers },
   { name: 'export-lifecycle', run: testExportLifecycle },
 ];

@@ -1,5 +1,46 @@
 # Current work checkpoint
 
+## 2026-12-25 — Dark Forest / Selva Oscura (steps 2 to 4)
+
+A new world, `selvaoscura`, in the menu and in the random pool of **generator 7**.
+Versions 3 to 6 keep their own pools, so old links open the same races. The race
+starts on a hollow branch in the treetops, drops to the muddy forest floor, passes a
+stepped temple under one great light beam, enters a cave through a stone face, and ends
+in an underground plaza lit by torches. The track changes from wood to mud, grass, stone
+and cave rock. Only the look changes: the same seed has the same winner in any world.
+
+**How it is built.** `shared/darkForest.ts` decides where the cave fits (it needs rock
+above it), and `curate` prefers seeds that have one. `DarkForestLayout` and `CavernLayout`
+are pure plans; `DarkForestWorld` and `DarkTrack` draw them. `DarkForestAir` holds the
+light of each stretch as a function of distance, `DarkForestLight` the beams, mist and
+baked cave glow. The world is built in a `PLANNING` state, camera shots are checked
+against it, and the tier is applied after, so every tier gets the same shots.
+
+**Spectators.** `DarkForestCastLayout` seats them at track height on stumps, broken
+columns, boughs and lianas; `DarkForestPuppets` models a jaguar, a masked warrior of an
+invented people, a tree boa, a sloth, a capybara with a bird on its head, and stone idols
+whose eyes light up. They watch the marbles all the time and cheer when they come close.
+`DarkForestLife` adds butterflies, macaws, bats and caiman eyes; frogs sit on the track's
+rim. Animal calls and cave drips are in `shared/audio/wildScore.ts`, on the crowd's volume.
+
+**Also faster everywhere:** `StaticVisibility` builds its index about four times faster
+with the same answers (80,000 random checks in four maps).
+
+**Evidence.** Typecheck, **401/401 tests** (13 new) and production build pass. Six courses
+and two split races inspected in pictures on High, one on Mid, and Low at 390x844. A 1080p60
+Mid MP4 of 92.6 s with sound (5,559 frames, 52 s) decodes. Three rounds of loads and tier
+changes return to the same GPU object counts. Median ms at 1920x1080: Low 1.2, Mid 2.9, High
+3.6 on the RTX 3070 Ti; Low 7.2 and Mid 20.4 on Intel Iris Xe (Jungle there: 5.5 and 19.4).
+Pictures: `artifacts/acceptance/2026-12-25-dark-forest/`.
+
+**Not verified:** a physical phone, a full High export, and a person listening to the calls.
+
+The stakeholder's ideas were reviewed in `STAKEHOLDER_IDEAS_2026-12-25.md`. Main finding:
+the winner always starts in the front row, because marbles never leave their lane.
+
+**Next:** full rework of Space, then an audit of the menus and of the desktop and phone
+interfaces, then push and redeploy.
+
 ## 2026-12-25 — three graphics tiers, Low / Mid / High (step 1 of the Dark Forest work)
 
 User approved this order: (1) fix the rendering problems and build three tiers,
