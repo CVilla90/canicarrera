@@ -54,7 +54,7 @@ import { observeGraphRace, type GraphBattleGap } from '@shared/graphObservation.
 import type { TrackGraph } from '@shared/trackGraph.ts';
 import { buildTrack, type Track } from '@shared/track.ts';
 import { PHYSICS } from '@shared/spec.ts';
-import { PALETTES, hslToHex, type Palette } from '@shared/palette.ts';
+import { PALETTES, type Palette } from '@shared/palette.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
 import { clamp } from '@shared/vec3.ts';
 import { SharedCurve } from './SharedCurve.ts';
@@ -66,11 +66,13 @@ import { buildTrackFurniture as buildFurniture } from './TrackFurniture.ts';
 import { rockTrackMaterial } from './RockTrackWorld.ts';
 import { buildGraphRoad } from './GraphTrackPresentation.ts';
 import { buildGraphWorld } from './GraphWorld.ts';
+import { graphSceneryCourse } from './GraphWorldLayout.ts';
 import { GraphPresentationTimeline, graphPresentationSample, type GraphPresentationSample } from './GraphPresentationTimeline.ts';
 import { PresentationTimeline, presentationSample, type PresentationSample } from './PresentationTimeline.ts';
 import { buildCameraPlan, shutterTimes } from './CameraDirector.ts';
 import { sceneShotValidator } from './VisibilityLayout.ts';
 import { MarbleSet } from './Marbles.ts';
+import { rivalFor } from './RivalRoster.ts';
 import { buildWorld, buildChannelGeometry, buildKerbs, updateMotes, type WorldParts } from './World.ts';
 import { buildCharacters, updateCharacters, type CharacterCast } from './Characters.ts';
 import { buildAttribution, type AttributionParts } from './Attribution.ts';
@@ -78,6 +80,7 @@ import { buildBroadcastOverlay, type BroadcastOverlay } from './BroadcastOverlay
 import { STRINGS, type Lang } from '../i18n.ts';
 import { PostFX } from '../render/PostFX.ts';
 import { buildEnvironment } from '../render/environment.ts';
+import { improveSceneSurfaces, setSurfaceDetail } from '../render/surfaceDetail.ts';
 import type { BillboardConfig } from '../billboard.ts';
 import { presetById, DEFAULT_PRESET_ID, needsPostFX, type RenderPreset } from '../render/presets.ts';
 import { affordableSupersample, canAffordPostFX, deviceProfile } from '../render/device.ts';
@@ -310,6 +313,7 @@ export class RaceScene {
     this.syncMarbleMaterials();
     this.syncGrandPrixShadows();
     this.world?.setPreset?.(effective.id);
+    setSurfaceDetail(this.scene, effective.id !== 'ligero');
     this.syncPostFX();
     if (this.tubeMaterial) {
       this.tubeMaterial.envMapIntensity = effective.env ? this.tubeEnvBase : 0;
@@ -455,6 +459,7 @@ export class RaceScene {
       this.scene.add(this.grandPrix.group);
     } else {
     this.cast = buildCharacters(palette, this.track, spec.seed, {
+      propExclusions:this.world.characterReservations,groundAt:this.world.characterGroundAt,
       exclusions: [
         ...(this.world.setPiece ? [this.world.setPiece.spectatorExclusion] : []),
         ...(this.world.water ? [this.world.water.arcExclusion] : []),
@@ -466,6 +471,8 @@ export class RaceScene {
     this.buildStars();
     this.buildTrackMesh();
     this.buildMarbles();
+    improveSceneSurfaces(this.scene, spec.palette);
+    setSurfaceDetail(this.scene, this.preset.id !== 'ligero');
     const roots = [this.world.group, this.trackGroup!, this.attribution.billboards];
     if (this.grandPrix) roots.push(this.grandPrix.group);
     if (this.cast) roots.push(this.cast.group);
@@ -489,6 +496,13 @@ export class RaceScene {
     this.renderer.toneMappingExposure=palette.exposure;this.buildLights();this.syncEnvironment();
     this.world=buildGraphWorld(this.graph,palette,spec.seed,this.preset.id,this.billboard!==null);
     this.scene.add(this.world.group);
+    if(palette.name==='magma') {
+      this.cast=buildCharacters(palette,graphSceneryCourse(this.graph),spec.seed,{
+        exclusions:this.world.attribution.spectatorExclusions,
+        propExclusions:this.world.characterReservations,groundAt:this.world.characterGroundAt,
+      });
+      this.scene.add(this.cast.group);
+    }
     this.attribution=buildAttribution(this.world.attribution,this.renderer.capabilities.getMaxAnisotropy(),this.billboard);
     this.scene.add(this.attribution.billboards);this.camera.add(this.attribution.endCard);this.attribution.resize(this.camera.aspect);
     this.broadcast=buildBroadcastOverlay(spec);this.broadcast.setLanguage(this.broadcastLanguage);this.camera.add(this.broadcast.group);
@@ -502,7 +516,9 @@ export class RaceScene {
       arch.quaternion.setFromUnitVectors(FORWARD,new Vector3(f.t.x,f.t.y,f.t.z));road.group.add(arch);
     }
     this.scene.add(road.group);this.marbles=new MarbleSet(spec,this.preset,'road');this.marbleMeshes=this.marbles.meshes;
-    this.scene.add(this.marbles.group);this.syncPostFX();this.updateVisuals(0);
+    this.scene.add(this.marbles.group);
+    improveSceneSurfaces(this.scene, spec.palette);setSurfaceDetail(this.scene, this.preset.id !== 'ligero');
+    this.syncPostFX();this.updateVisuals(0);
   }
 
   private updateGraphVisuals(time:number):void {
@@ -518,13 +534,19 @@ export class RaceScene {
     if(this.world?.motes)updateMotes(this.world.motes,sample.time,this.camera.position);
     this.world?.updateForest?.(sample.time);this.world?.updateVolcanoes?.(sample.time);
     this.world?.updateSpace?.(sample.time,this.camera.position);
+    if(this.cast) {
+      const leader=sample.marbles.find(m=>m.id===sample.standings[0])!;
+      let physicalS=leader.localS;
+      for(const edge of this.graph.edges.values()){if(edge.spec.id===leader.edgeId)break;physicalS+=edge.length;}
+      updateCharacters(this.cast,sample.time,physicalS);
+    }
     this.attribution?.update(sample.time,this.sim.endTime,this.sim.phase==='finished');this.updateConfetti(sample.time);
     if(this.onSnapshot&&performance.now()-this.lastSnapshotAt>=100){this.lastSnapshotAt=performance.now();this.onSnapshot(this.graphSnapshot(this.sim));}
   }
 
   private graphSnapshot(sim:GraphRaceSim):SceneSnapshot {
-    const observation=observeGraphRace(sim),traits=new Map(this.spec!.marbles.map(m=>[m.id,m]));
-    const rows=observation.standings.map(m=>{const trait=traits.get(m.id)!;return {id:m.id,name:trait.name,color:hslToHex(trait.hue,trait.sat,trait.light),
+    const observation=observeGraphRace(sim);
+    const rows=observation.standings.map(m=>{const rival=rivalFor(this.spec!.seed,m.id);return {id:m.id,name:rival.name,color:rival.color,
       progress:m.progress,speed:m.speed,finished:m.finished,finishTime:m.finishTime,place:m.place};});
     return {phase:sim.phase,raceTime:sim.raceTime,countdownLeft:sim.countdownLeft,standings:rows,leaderId:observation.leaderId,leaderColor:rows[0].color,
       section:STRINGS[this.broadcastLanguage][`hud.graph.${observation.section}`],battleGap:observation.battleGap.kind==='metres'?observation.battleGap.metres:null,graphGap:observation.battleGap};
@@ -802,7 +824,8 @@ export class RaceScene {
         envMapIntensity: this.preset.env ? this.tubeEnvBase : 0,
         side: DoubleSide,
       });
-      group.add(new Mesh(buildChannelGeometry(track, track.tubeRadius, tubular), this.tubeMaterial));
+      const channel = new Mesh(buildChannelGeometry(track, track.tubeRadius, tubular), this.tubeMaterial);
+      channel.name = `${palette.name}-surface-channel`;group.add(channel);
       if (palette.name === 'magma') {
         const outer = rockTrackMaterial(); outer.color.setHex(0x554a43);
         const shell = new Mesh(buildChannelGeometry(track, track.tubeRadius + .2, tubular), outer);
@@ -919,7 +942,7 @@ export class RaceScene {
     // is what makes the cast identical in the preview and in the exported file:
     // a frame drawn in 3 ms and the same frame drawn in 300 ms are handed the
     // same `sim.time`, so the penguin is mid-flap at exactly the same instant.
-    if (this.cast) updateCharacters(this.cast, time, sim.leader().s);
+    if (this.cast) updateCharacters(this.cast, sample.time, sample.marbles[sample.standings[0]].s);
     this.grandPrix?.update(time,sim.leader().s,sim.finishOrder.length>0);
     this.attribution?.update(time, sim.endTime, sim.phase === 'finished');
 
@@ -1008,11 +1031,11 @@ export class RaceScene {
     const standings = sim.standings();
     const spec = this.spec!;
     const rows: StandingRow[] = standings.map((m) => {
-      const marbleSpec = spec.marbles[m.id];
+      const rival = rivalFor(spec.seed, m.id);
       return {
         id: m.id,
-        name: m.name,
-        color: hslToHex(marbleSpec.hue, marbleSpec.sat, marbleSpec.light),
+        name: rival.name,
+        color: rival.color,
         progress: clamp(m.s / track.finishS, 0, 1),
         speed: m.v,
         finished: m.finished,

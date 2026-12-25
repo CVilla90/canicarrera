@@ -5,7 +5,10 @@ export async function checkPresentationBrowser(page, evaluate) {
     const state=()=>({camera:[...r.camera.position.toArray(),...r.camera.quaternion.toArray()],
       marbles:r.marbleMeshes.map(m=>[...m.position.toArray(),...m.quaternion.toArray()]),
       motes:r.world?.motes?Array.from(r.world.motes.points.geometry.attributes.position.array):null,
-      confetti:r.confetti?Array.from(r.confetti.points.geometry.attributes.position.array):null});
+      confetti:r.confetti?Array.from(r.confetti.points.geometry.attributes.position.array):null,
+      characters:r.cast?.instances.map(i=>[...i.group.position.toArray(),...i.group.quaternion.toArray(),...(i.head?.quaternion.toArray()??[]),...(i.armL?.quaternion.toArray()??[]),...(i.armR?.quaternion.toArray()??[])])??null,
+      lavaBubbles:r.world?.group.getObjectByName('lava-tiny-bubbles')?Array.from(r.world.group.getObjectByName('lava-tiny-bubbles').instanceMatrix.array):null,
+      lavaEmbers:r.world?.group.getObjectByName('lava-sparse-burst-embers')?['position','aAlpha'].map(name=>Array.from(r.world.group.getObjectByName('lava-sparse-burst-embers').geometry.attributes[name].array)):null});
     const close=(a,b,label)=>{
       const compare=(x,y)=>{if(typeof x==='number'){if(Math.abs(x-y)>1e-5)throw Error(label+': '+x+' vs '+y);}
         else if(Array.isArray(x)){if(!Array.isArray(y)||x.length!==y.length)throw Error(label+': array shape');x.forEach((v,i)=>compare(v,y[i]));}

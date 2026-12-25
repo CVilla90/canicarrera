@@ -54,10 +54,11 @@ import {
 } from 'three';
 
 import type { CharacterKind, Palette } from '@shared/palette.ts';
-import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream, type Rng } from '@shared/rng.ts';
 import { clamp } from '@shared/vec3.ts';
 import type { SetPieceArcExclusion } from './SetPieceLayout.ts';
+import { buildMagmaMascot, MAGMA_MASCOT_RADIUS } from './MagmaCharacters.ts';
+import { clearsTrackPlan, clearsPropExclusions, sampleTrackPlan, type SceneryCourse, type PropExclusionZone, type GroundHeightAt } from './WorldLayout.ts';
 
 /**
  * How close the leader has to be before a character starts celebrating, metres
@@ -69,6 +70,8 @@ const SET_PIECE_SPECTATOR_MARGIN = 2.5;
 
 export interface CharacterLayoutOptions {
   exclusions?: readonly SetPieceArcExclusion[];
+  propExclusions?: readonly PropExclusionZone[];
+  groundAt?: GroundHeightAt;
 }
 
 export function clearsCharacterExclusions(
@@ -132,7 +135,7 @@ export interface CharacterCast {
  * them and teardown is a single pass rather than a traversal that disposes the
  * same sphere eight times.
  */
-class Workshop {
+export class Workshop {
   private readonly geometries = new Map<string, BufferGeometry>();
   private readonly materials = new Map<string, Material>();
 
@@ -152,8 +155,8 @@ class Workshop {
    * in one reads as a silhouette. A little self-illumination keeps the cast
    * legible everywhere without making them glow on a sunlit desert.
    */
-  mat(color: number, options: { rough?: number; emissive?: number } = {}): MeshStandardMaterial {
-    const key = `s:${color}:${options.rough ?? 0.62}:${options.emissive ?? 0.1}`;
+  mat(color: number, options: { rough?: number; emissive?: number; vertexColors?: boolean } = {}): MeshStandardMaterial {
+    const key = `s:${color}:${options.rough ?? 0.62}:${options.emissive ?? 0.1}:${options.vertexColors??false}`;
     const existing = this.materials.get(key);
     if (existing) return existing as MeshStandardMaterial;
     const base = new Color(color);
@@ -161,6 +164,7 @@ class Workshop {
       color: base,
       roughness: options.rough ?? 0.62,
       metalness: 0,
+      vertexColors: options.vertexColors??false,
       emissive: base.clone().multiplyScalar(options.emissive ?? 0.1),
     });
     this.materials.set(key, created);
@@ -238,7 +242,7 @@ function face(shop: Workshop, radius: number, options: { smile?: boolean } = {})
 
 // ---------------------------------------------------------------- species
 
-interface Built {
+export interface Built {
   group: Group;
   head: Object3D | null;
   armL: Object3D | null;
@@ -267,6 +271,8 @@ function buildSpecies(kind: CharacterKind, shop: Workshop): Built {
       return buildSeal(shop);
     case 'robot':
       return buildRobot(shop);
+    case 'dragon': case 'salamandra': case 'golem':
+      return buildMagmaMascot(kind,shop,face);
   }
 }
 
@@ -685,13 +691,13 @@ function buildRobot(shop: Workshop): Built {
  * it reads as a viewing platform. Orbit worlds skip the post — things float
  * there by definition.
  */
-function buildPlinth(shop: Workshop, palette: Palette, grounded: boolean): Group {
+function buildPlinth(shop: Workshop, palette: Palette, grounded: boolean, supportHeight=16): Group {
   const group = new Group();
   // `trackColor`, not `ground`. The jungle's terrain is 0x24491f — near-black —
   // so a plinth painted with it puts a dark green character on a dark green disc
   // in a dark green world. The track colours are the ones already chosen to be
   // LOOKED AT rather than to recede, which is exactly what a platform needs.
-  const colour = palette.kind === 'surface' ? palette.trackColor : palette.wire;
+  const colour = palette.name==='magma'?0x42363b:palette.kind === 'surface' ? palette.trackColor : palette.wire;
   const material = shop.mat(colour, { rough: 0.9, emissive: 0.05 });
 
   const top = new Mesh(shop.geo('plinth:top', () => new CylinderGeometry(1.25, 1.4, 0.36, 14)), material);
@@ -705,10 +711,10 @@ function buildPlinth(shop: Workshop, palette: Palette, grounded: boolean): Group
 
   if (grounded) {
     const post = new Mesh(
-      shop.geo('plinth:post', () => new CylinderGeometry(0.36, 0.44, 16, 8)),
+      shop.geo('plinth:post', () => new CylinderGeometry(0.36, 0.44, 1, 8)),
       material,
     );
-    post.position.y = -8.4;
+    post.scale.y=supportHeight;post.position.y = -.4-supportHeight/2;
     group.add(post);
   }
 
@@ -723,7 +729,7 @@ function buildPlinth(shop: Workshop, palette: Palette, grounded: boolean): Group
  */
 export function buildCharacters(
   palette: Palette,
-  track: Track,
+  track: SceneryCourse,
   seed: string,
   options: CharacterLayoutOptions = {},
 ): CharacterCast {
@@ -739,6 +745,7 @@ export function buildCharacters(
 
   const rng: Rng = stream(seed, COSMETIC.characters);
   const grounded = palette.kind === 'surface';
+  const magma=palette.name==='magma',plan=magma?sampleTrackPlan(track):null;
   const up = new Vector3();
   const forward = new Vector3();
 
@@ -769,10 +776,27 @@ export function buildCharacters(
     // chute on a steep section.
     up.set(-frame.d.x, -frame.d.y, -frame.d.z).normalize();
 
-    stand.add(buildPlinth(shop, palette, grounded));
+    if(magma&&plan) {
+      let placed=false;
+      for(const candidateSide of [side,-side]) {
+        for(const offset of [11.5,15,19,24]) {
+          const x=frame.p.x+frame.side.x*candidateSide*offset,z=frame.p.z+frame.side.z*candidateSide*offset;
+          if(!clearsTrackPlan(x,z,MAGMA_MASCOT_RADIUS,plan)||!clearsPropExclusions(x,z,MAGMA_MASCOT_RADIUS,options.propExclusions??[]))continue;
+          stand.position.set(x,frame.p.y-1.2,z);
+          stand.rotation.y=Math.atan2(-frame.side.x*candidateSide,-frame.side.z*candidateSide);placed=true;break;
+        }
+        if(placed)break;
+      }
+      if(!placed)continue;
+    }
+    const groundY=options.groundAt?.(stand.position.x,stand.position.z);
+    const supportHeight=magma&&groundY!==undefined?Math.max(.2,stand.position.y-.4-groundY):16;
+    stand.add(buildPlinth(shop, palette, grounded,supportHeight));
 
-    const kind = rng.pick(palette.characters);
+    const picked = rng.pick(palette.characters);
+    const kind = magma?(['dragon','salamandra','dragon','golem'] as const)[i%4]:picked;
     const built = buildSpecies(kind, shop);
+    built.group.name=`mascot-${kind}`;built.group.userData.kind=kind;
     const scale = rng.range(0.85, 1.15);
     built.group.scale.setScalar(scale);
     stand.add(built.group);

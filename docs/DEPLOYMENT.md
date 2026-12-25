@@ -4,6 +4,57 @@ The existing app is https://canicarrera.replit.app and its IDE is
 https://replit.com/@cavilla/canicarrera. Sync the verified GitHub `main` before
 republishing; publishing the old Replit workspace would redeploy old code.
 
+## 2026-10-12 — published by the user; Replit preview changes reported
+
+The user confirms the app has been published and supplied the Replit Agent's
+handoff. The following records that report; the Replit file diffs, deployment
+settings and billing were not independently inspected during this documentation
+update. The handoff itself ended with a request to click Publish, and its quoted
+status panel still said "published about 1 month ago"; the publication confirmation
+comes from the user, not that stale status text.
+
+The Agent reported syncing GitHub main at `6e57364`, then correcting a development
+preview port conflict. Replit expected the frontend on port 5000, but Vite was
+on 5173 and the Express API occupied 5000. Its development setup now serves Vite
+on 5000 and the API on 5001, with `/api` working through Vite's proxy. It also
+restored the Replit workspace-managed preview workflow that the Git sync removed
+and added a short project note about that workflow. The exact workflow/note edits
+were not included in the supplied handoff.
+
+| Configuration | Local GitHub source at this checkpoint | Reported Replit development workspace |
+| --- | --- | --- |
+| Vite frontend | 5173 | 5000 |
+| Express API | 5000 | 5001 |
+| Preview API access | Vite proxies `/api` to the API | Proxy health check returned 200 |
+| Preview workflow | Repository `.replit` runs `npm run dev` | Workspace-managed workflow restored |
+
+The Agent identified `package.json` and `vite.config.ts` as local Replit changes
+that should eventually be pushed to GitHub to survive future pulls. It explicitly
+said it had not pushed them. This documentation task does not apply those changes,
+commit or push them, or invoke another deployment. Inspect and reconcile the actual
+Replit diffs before a future sync; do not assume GitHub contains this preview fix.
+
+Reported checks: typecheck, all 344 tests and production build passed; the built
+server responded successfully; `/api/health` returned 200 through the local Vite
+proxy; the frontend entry module was served as JavaScript rather than failing to
+load. Replit's preview browser reached the app's no-WebGL fallback because it had
+no usable WebGL GPU. An external-domain curl encountered a Replit access-gate 403;
+the successful local checks do not independently prove public-domain access.
+Bundle-size and sourcemap warnings were described as non-blocking, consistent
+with the already recorded local build warnings.
+
+The Agent UI reported "Free — No credits used" for its approximately one-minute
+run. This is a reported Agent charge result, not verification of deployment or
+hosting charges. CPU/RAM, maximum machine count and cold-start behavior were not
+specified in the handoff and remain unverified here.
+
+Assessment: separating Vite and the API onto distinct ports makes sense for the
+Replit development preview. Production should continue using `npm run build`
+and `npm run start`, with one built Node process serving the frontend and API on
+port 5000. The report does not establish a change to that production arrangement.
+The preview's missing GPU explains the fallback without proving the live 3D race
+or export works; real-browser/device acceptance remains separate.
+
 ## Manual controls, no paid Agent
 
 1. Open Replit's Git pane and pull `origin/main` from `CVilla90/canicarrera`.

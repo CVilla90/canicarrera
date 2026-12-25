@@ -27,7 +27,10 @@ export type CharacterKind =
   | 'cactus'
   | 'tucan'
   | 'foca'
-  | 'robot';
+  | 'robot'
+  | 'dragon'
+  | 'salamandra'
+  | 'golem';
 
 /**
  * Two families of world.
@@ -287,7 +290,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     ...SURFACE,
     name: 'magma',
     label: 'Magma',
-    background: 0x684c46,
+    background: 0x484149,
     skyHigh: 0x201c2c,
     fogNear: 95,
     fogFar: 440,
@@ -295,7 +298,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     kerbs: false,
     kerbA: 0x28252b,
     kerbB: 0xe0a349,
-    ground: 0x3b2524,
+    ground: 0x49434a,
     groundRelief: 3,
     props: 'basalt',
     propColor: 0x3a3338,
@@ -303,7 +306,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     motes: 'ash',
     moteColor: 0xc4b6ae,
     moteCount: 280,
-    characters: ['robot'],
+    characters: ['dragon', 'salamandra', 'golem'],
     characterCount: 4,
     exposure: .72,
     keyIntensity: 1.9,

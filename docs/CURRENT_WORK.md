@@ -1,5 +1,193 @@
 # Current work checkpoint
 
+## 2026-10-24 — volcanic mascots, higher main lake and quiet living lava
+
+Latest user steering supersedes the previous all-basin finish cap: raise the
+main lake further but keep it below the finish; scattered ponds may sit above
+the finish at their own local elevations. User approved fire dragons inspired
+by Volvagia's serpentine silhouette, ember salamanders and basalt golems, and
+requested barely noticeable lava movement, occasional tiny bubbles/bursts and
+sparse sparks. Work remains local; preserve the earlier dirty tree.
+
+The main lake rises another **3 m**, with a shaped rock bank inside its reserved
+footprint and clipping restricted to the inner basin. Its finish ceiling and
+lowest-course clearance remain. Ponds now use their own terrain rims without a
+finish-height cap and can appear throughout the course's elevation range.
+`LavaLife.ts` adds 12 mm surface motion, tiny bubble domes on 19–33 s individual
+cycles, and brief three-ember bursts. Light uses a stable subset. All effects
+use absolute simulation time and fixed buffers; the basin surface remains one
+draw, with one instanced bubble draw and one small Points draw added.
+
+`MagmaCharacters.ts` builds original copper fire dragons with coils, horns,
+flame-like manes and belly plates, spotted charcoal salamanders, and faceted
+basalt golems. Static geometry is merged and cached by the existing Workshop.
+Magma's palette no longer uses the placeholder robot. Up to four spectators
+(dragon/salamander/dragon/golem) occupy safely reserved stands; unsafe positions
+are omitted. Platforms reach the actual rocky ground. Both regular and graph
+Magma races have the new cast. Graph cheering uses physical edge distance;
+regular cheering now reads the sampled presentation pose for export subframes.
+Every animated mascot fits its 2.65 m reserved horizontal footprint.
+
+Files: `LavaLakeLayout.ts`, new `LavaLife.ts` and `MagmaCharacters.ts`,
+`Characters.ts`, `MagmaWorld.ts`, `World.ts`, `GraphWorld.ts`, `RaceScene.ts`,
+Magma's cast types/palette, existing lake tests, new mascot/lava-life tests and
+browser capture/parity helpers. Physics/generator/RNG streams and frozen race
+outcomes remain unchanged. Typecheck, **362/362 tests**, production build and
+`git diff --check` pass. Existing build warnings remain.
+
+Final production evidence: `artifacts/acceptance/2026-10-24-magma-living-final/`
+and `2026-10-24-magma-living-light-final/`. Desktop and 390x844 Light public graph
+captures pass 30/60/120 Hz parity including mascot and bubble/spark poses,
+backward seeks, confetti, restart and applicable camera-cut shutter checks,
+with no captured browser errors. Main-lake height assertions exclude local
+ponds, as requested. `mascots.png`, lake close-up and tiny bubble formation/burst
+frames were visually inspected. `lava-life.json` records the bubble radius and
+brief spark alpha values followed by a settled frame with neither visible.
+Earlier `magma-mascots-*` captures precede the final graph leader-sampling fix.
+
+No encoded MP4, physical-phone or human full-motion acceptance is claimed.
+No commit, push or deployment. Built app remains on port 5004. Next safe step:
+review the cast/lava in motion and tune art to actual user feedback.
+
+## 2026-10-24 — slightly higher Magma lake and scattered ponds
+
+User requested another small lake-level rise, always below the finish line,
+plus sporadic lava ponds. The main basin rises **55 cm** while retaining its
+rock banks. `lavaLevelCeiling()` caps lake/pond surfaces, including their 2 cm
+render lift, at least 3 m below the actual finish anchor. The main lake also
+retains its stricter lowest-course clearance.
+
+`buildLavaPonds()` targets three to five smaller, irregular basins on an
+independent cosmetic stream. It searches low terrain around the course, reserves
+the entire footprint against the course/camera, main lake, other ponds,
+volcanoes, props and billboards, and rejects deep shafts or imperceptible pools.
+Higher rocky ground stays dry. The lake and ponds share one geometry/material
+and draw call, and use the existing absolute-time orange lava animation.
+Regular and graph worlds share the same placement, terrain and mesh functions.
+No simulation, race result, generator version or prior character work changed.
+
+Files: `LavaLakeLayout.ts`, `MagmaWorld.ts`, `World.ts`, `GraphWorldLayout.ts`,
+`GraphWorld.ts`, existing Magma tests and capture metadata/height assertions.
+Typecheck, **356/356 tests**, production build and `git diff --check` pass.
+Final desktop/portrait captures pass finish-height assertions, actual 30/60/120 Hz
+parity, backward seeks, restart/confetti and applicable shutter checks, with zero
+captured browser errors. Existing build warnings remain.
+Final evidence: `artifacts/acceptance/2026-10-24-magma-ponds-desktop-final/`
+and `2026-10-24-magma-ponds-portrait-final/`. The desktop MAGMASHOW/g6 layout has
+three ponds; the 390x844 Light FORK007/g5 layout has five. Both overviews were
+visually inspected. Earlier captures without the `final` suffix use an
+intermediate placement search. Physical-phone/full-motion/encoded-MP4 review
+remains open. Local development only; no commit, push or deployment.
+
+## 2026-10-24 — reference rivals, modest scene polish and a contained Magma lake
+
+User requested marble characters from the WhatsApp reference, readable rolling
+detail, a small graphics improvement to tracks/environments, and a visible lava
+lake in Magma's lower landscape without flooding the map. Development remains
+local; preserve the earlier uncommitted Magma art and deployment documentation.
+
+`RivalRoster.ts` contains Blaze, Frost, Clover, Shadow, Bolt, Violet, Ember,
+Surge, Pinkie, Pearl, Aurum and Nova. A named cosmetic stream selects eight
+distinct rivals per race. Names/colors in regular and graph HUD snapshots and
+the encoded broadcast agree with the rendered cast. `RivalEmblem.ts` supplies
+shared vector emblems; marble textures add swirls, asymmetric broken orbit lines,
+small flecks and inlays. Per-character metalness, clearcoat and packed linear
+roughness/relief maps distinguish materials. Geometry remains shared, maps are
+disposed on replacement, and Light uses smaller maps and no bump sampling.
+RaceSpec names/traits, generators, simulation, finish order and timing are intact.
+
+Scene polish adds derivative-filtered material grain/normal relief to selected
+roads, timber, rock and terrain, thin neutral reflection cards, and a common
+surface-world sky with quiet clouds and sun haze. Detail uniforms disable the
+added grain/clouds in Light and survive preset switches without allocation.
+These shader changes add no draw calls or texture downloads. Magma's terrain
+alone increases from 64 to 128 subdivisions to support the basin shoreline.
+
+`LavaLakeLayout.ts` selects one bounded basin outside the complete track/camera
+corridor, with a high liquid surface inside its rocky banks and an irregular
+shoreline. Terrain is lowered only inside that footprint. The lake clips against
+the actual terrain triangles; higher ground remains dry. Billboards, ordinary
+props and volcanoes reserve the basin. Both regular and public graph worlds use
+the same layout/mesh functions. Slow orange convection and dark crust animate
+from absolute simulation time; existing discrete volcanic flows remain.
+
+Verification: typecheck, **351/351 tests**, production build and `git diff --check`
+pass. Existing Tailwind sourcemap and chunk size warnings remain. Six-world
+production desktop captures and the 390x844
+Light Magma graph path include seam/pole checks, actual 30/60/120 Hz parity,
+backward seeks, restart, confetti and applicable cut-safe shutter checks. Evidence
+is under `artifacts/acceptance/2026-10-24-graphics-*/`, with final Magma art in
+`2026-10-24-magma-basin-final/` and `2026-10-24-magma-basin-light-final/`.
+Earlier same-day `magma-lake-*` captures show superseded lake art. The twelve-rival
+material study is `2026-10-24-graphics-gp-high/rivals.png`.
+All final capture tools exit successfully with zero captured browser errors and
+zero color-texture seam/pole differences. Desktop lake close-up/overview, GP
+material study and Jungle race frames were visually inspected. Browser screenshots
+are desktop GPU evidence; capture/readback timing is not a phone FPS benchmark.
+
+No new encoded MP4, physical phone, listening or human full-motion acceptance is
+claimed. No commit, push or deployment. Local built app: port 5004. Next safe
+step: review the new art in motion, especially rival similarity at phone distance
+and the lake's visibility from ordinary chase views, before further art tuning.
+
+## 2026-10-12 — local Magma art pass: cooled rock and discrete orange flows
+
+User wants a rock landscape with lava flows and decoration, rather than an
+all-over glowing vein pattern, and orange rather than yellow lava. Explicit
+steering: development only; no commit, GitHub push or Replit update/deploy until
+new notice. Preserve the previous uncommitted publication documentation.
+
+`MagmaWorld.ts` now gives the terrain a non-emissive, static, subtly mottled rock
+material. The separate lava material uses a softer orange/red range and lower
+emission. Some craters are dormant, with no molten ribbons, sparks or smoke;
+active craters have dimmer orange sparks and less opaque smoke. The cone occupies
+72% of its existing reserved radius so its streams can continue onto nearby
+ground without expanding the formation's clearance footprint. Ribbons use actual
+rendered-terrain triangle heights in regular and graph worlds. Existing basalt
+boulders and the rock half-channel remain. Palette ground/fog colors are quieter;
+marble colors, simulation, generators and frozen outcomes are unchanged.
+
+Files: `client/scene/MagmaWorld.ts`, `World.ts`, `GraphWorld.ts`,
+`shared/palette.ts`, the existing Magma test fixture caller/label and README.
+Final typecheck, **344/344 tests**, production build and `git diff --check` pass.
+Final built desktop MAGMASHOW/g6 and Light 390x844 FORK007/g5 captures pass actual
+30/60/120 Hz parity, backward seeks, restart, confetti and applicable camera-cut
+checks. Desktop ground/flows and both initial desktop/portrait views were
+inspected. Evidence: `artifacts/acceptance/2026-10-12-magma-rock-final/` and
+`2026-10-12-magma-rock-portrait-final/`. Earlier same-day captures are intermediate
+art states. This is desktop browser evidence, not physical-phone or human
+full-motion acceptance; no new encoded MP4 gate was run for this art pass.
+
+Mascot direction proposed: friendly charcoal/basalt dragons with copper horns,
+paired with ember salamanders with orange spots. These are suggestions, not
+implemented species; the current cast remains unchanged. Further art grading
+and mascot choice can continue locally. No commit, push, paid Agent or deployment
+was performed. The read-only Git fetch preceding the development-only steering
+returned the same `6e57364` main; no newer Replit port-fix commit was visible then.
+
+## 2026-10-12 — user confirms publication; Replit handoff documented only
+
+The user reports the app is now published and asked only to document the supplied
+Replit Agent handoff. Added the report and its limits to `docs/DEPLOYMENT.md`.
+The Agent synced `6e57364`, moved development Vite from 5173 to 5000 and the API
+from 5000 to 5001, restored the workspace preview workflow and a project note,
+and reported successful typecheck, 344 tests, production build, built-server
+response and preview proxy health/JavaScript checks. It said `package.json` and
+`vite.config.ts` remain changed locally on Replit and were not pushed to GitHub.
+
+The no-WebGL preview fallback, external access-gate 403, existing build warnings
+and the Agent UI's "Free — No credits used" result are recorded as reported
+evidence. No actual Replit diffs, hosting bill or machine settings were inspected
+in this turn. The quoted status panel was stale; publication is user-confirmed.
+Production should retain its built Node/static/API process on port 5000; the
+reported port split concerns development preview. Future sync must reconcile the
+unpublished Replit configuration changes before pulling over them.
+
+Only this checkpoint and deployment documentation changed. No runtime edits,
+commit, push, Agent call or redeploy. Verification: documentation diff review and
+`git diff --check`; no application tests rerun for this documentation-only task.
+Human motion/audio, actual phone and hosted cold-start/resource checks remain open.
+
 ## 2026-10-12 — warp removed, app attribution and conservative deployment handoff
 
 User requested completion of pending active development, removal of Space warp,

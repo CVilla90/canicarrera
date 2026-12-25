@@ -1,5 +1,5 @@
 /** Full-world graph renderer. All terrain and decoration reserve every physical edge. */
-import { BackSide, BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, IcosahedronGeometry,
+import { BoxGeometry, BufferAttribute, BufferGeometry, Color, ConeGeometry, Group, IcosahedronGeometry,
   InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, OctahedronGeometry, PlaneGeometry, Points,
   PointsMaterial, Quaternion, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 import type { TrackGraph } from '@shared/trackGraph.ts';
@@ -9,10 +9,11 @@ import { buildGraphWorldLayout } from './GraphWorldLayout.ts';
 import { graphSceneryCourse } from './GraphWorldLayout.ts';
 import { buildSpaceWorld } from './SpaceWorld.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
-import { buildMagmaWorld, magmaMaterial } from './MagmaWorld.ts';
+import { buildMagmaWorld, buildLavaLakeMesh, magmaMaterial } from './MagmaWorld.ts';
 import type { WorldParts } from './World.ts';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { buildWaterWorld } from './WaterWorld.ts';
+import { skyMaterial } from '../render/sky.ts';
 
 function graphGrandstandGeometry():BufferGeometry {
   const parts:BufferGeometry[]=[];
@@ -30,16 +31,14 @@ function graphGrandstandGeometry():BufferGeometry {
 export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: string, preset: string, billboards=false): WorldParts {
   const layout = buildGraphWorldLayout(graph, palette, seed, billboards), terrain = layout.terrain;
   const group = new Group(); group.name = 'graph-world';
-  const sky = new Mesh(new SphereGeometry(Math.max(terrain.reach * 3, 500), 24, 16), new ShaderMaterial({
-    side: BackSide, depthWrite: false, fog: false,
-    uniforms: { high: { value: new Color(palette.skyHigh) }, horizon: { value: new Color(palette.background) } },
-    vertexShader: 'varying vec3 vDir; void main(){vDir=normalize(position);gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.0);}',
-    fragmentShader: 'varying vec3 vDir; uniform vec3 high; uniform vec3 horizon; void main(){gl_FragColor=vec4(mix(horizon,high,pow(clamp(normalize(vDir).y,0.0,1.0),.6)),1.0);}' }));
+  const sky = new Mesh(new SphereGeometry(Math.max(terrain.reach * 3, 500), 24, 16), skyMaterial(palette));
   sky.position.set(terrain.centre.x, terrain.centre.y, terrain.centre.z); sky.renderOrder = -1;
   if (palette.kind === 'surface') group.add(sky);
   else { sky.geometry.dispose(); (sky.material as ShaderMaterial).dispose(); }
   let forest: ReturnType<typeof buildJungleWorld> | null = null, volcanoes: ReturnType<typeof buildMagmaWorld> | null = null;
   let lava: ReturnType<typeof magmaMaterial> | null = null;
+  const lake=layout.lavaLake?buildLavaLakeMesh(layout.lavaLake,terrain,layout.lavaPonds,seed,preset):null;
+  if(lake)group.add(lake.group);
   const course=graphSceneryCourse(graph);
   const water=layout.water?buildWaterWorld(layout.water,terrain.meshHeightAt,{course,preset,reserved:layout.attribution.propExclusions}):null;
   if(water)group.add(water.group);
@@ -54,7 +53,7 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
     ground.name = 'graph-all-edge-terrain'; ground.rotation.x = -Math.PI / 2;
     ground.position.set(terrain.centre.x, terrain.centre.y, terrain.centre.z); group.add(ground);
     if (layout.plants.length) { forest = buildJungleWorld(layout.plants, preset); group.add(forest.group); }
-    if (layout.volcanoes) { volcanoes = buildMagmaWorld(layout.volcanoes, preset); group.add(volcanoes.group); }
+    if (layout.volcanoes) { volcanoes = buildMagmaWorld(layout.volcanoes, preset, terrain.meshHeightAt); group.add(volcanoes.group); }
     if (layout.props.length) {
       const geometry = palette.props === 'grandstands' ? graphGrandstandGeometry() : palette.props === 'dunes' ? new SphereGeometry(1, 10, 6) :
         palette.props === 'shards' ? new OctahedronGeometry(1) : palette.props === 'basalt' ? new IcosahedronGeometry(1) : new ConeGeometry(1, 3.4, 7);
@@ -88,9 +87,13 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
       drift: palette.motes === 'snow' ? new Vector3(.6, -1.5, .2) : palette.motes === 'sand' ? new Vector3(6.5, -.4, 1.2) :
         palette.motes === 'ash' ? new Vector3(1.7, -.65, .5) : new Vector3(.3, .55, .2) };
   }
-  return { group, motes, water: layout.water, updateWater:water?.update, setPiece: null,
+  return { group, motes, water: layout.water, lavaLake:layout.lavaLake, lavaPonds:layout.lavaPonds, updateWater:water?.update, setPiece: null,
     attribution: layout.attribution,
-    setPreset: next => { forest?.setPreset(next); volcanoes?.setPreset(next); space?.setPreset(next); water?.setPreset(next); },
+    characterReservations:[...layout.attribution.propExclusions,
+      ...(layout.lavaLake?[layout.lavaLake,...layout.lavaPonds].map(p=>p.propExclusion):[]),
+      ...(layout.volcanoes?.volcanoes.map(v=>({points:[{x:v.x,z:v.z}],radius:v.radius}))??[]),
+      ...layout.props.map(p=>({points:[{x:p.x,z:p.z}],radius:p.radius}))],characterGroundAt:terrain.meshHeightAt,
+    setPreset: next => { forest?.setPreset(next); volcanoes?.setPreset(next); space?.setPreset(next); water?.setPreset(next);lake?.setPreset(next); },
     updateSpace: space?.update,
-    updateForest: time => forest?.update(time), updateVolcanoes: time => { lava?.update(time); volcanoes?.update(time); } };
+    updateForest: time => forest?.update(time), updateVolcanoes: time => { lava?.update(time); volcanoes?.update(time); lake?.update(time); } };
 }

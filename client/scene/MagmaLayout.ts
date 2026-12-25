@@ -1,6 +1,6 @@
 /** Deterministic volcano footprints, including the entire animated eruption envelope. */
 import { stream } from '@shared/rng.ts';
-import { clearsTrackPlan, sampleTrackPlan, type GroundHeightAt, type SceneryCourse } from './WorldLayout.ts';
+import { clearsTrackPlan, clearsPropExclusions, sampleTrackPlan, type GroundHeightAt, type SceneryCourse, type PropExclusionZone } from './WorldLayout.ts';
 
 export interface Volcano {
   id: number; x: number; y: number; z: number; radius: number; height: number;
@@ -8,7 +8,7 @@ export interface Volcano {
 }
 export interface MagmaLayout { seed: string; volcanoes: Volcano[] }
 
-export function buildMagmaLayout(track: SceneryCourse, seed: string, groundAt: GroundHeightAt): MagmaLayout {
+export function buildMagmaLayout(track: SceneryCourse, seed: string, groundAt: GroundHeightAt, exclusions: readonly PropExclusionZone[] = []): MagmaLayout {
   const rng = stream(seed, 'cosmetic:magma:volcanoes:v1'), plan = sampleTrackPlan(track);
   const volcanoes: Volcano[] = [];
   for (let id = 0; id < 7; id++) {
@@ -18,7 +18,7 @@ export function buildMagmaLayout(track: SceneryCourse, seed: string, groundAt: G
       const angle = Math.atan2(f.side.z, f.side.x) + (id % 2 ? Math.PI : 0) + rng.range(-.7, .7);
       const x = f.p.x + Math.cos(angle) * distance, z = f.p.z + Math.sin(angle) * distance;
       // Radius contains jagged base, flowing ribbons, spark trajectories and drifting smoke.
-      if (!clearsTrackPlan(x, z, radius, plan) || volcanoes.some(v => Math.hypot(x - v.x, z - v.z) < radius + v.radius + 3)) continue;
+      if (!clearsTrackPlan(x, z, radius, plan) || !clearsPropExclusions(x,z,radius,exclusions) || volcanoes.some(v => Math.hypot(x - v.x, z - v.z) < radius + v.radius + 3)) continue;
       let y = groundAt(x, z);
       for (let i = 0; i < 16; i++) y = Math.min(y, groundAt(x + Math.cos(i * Math.PI / 8) * radius,
         z + Math.sin(i * Math.PI / 8) * radius));

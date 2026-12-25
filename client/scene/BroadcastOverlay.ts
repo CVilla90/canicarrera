@@ -2,9 +2,9 @@
 import { CanvasTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { COUNTDOWN } from '@shared/sim.ts';
 import type { RaceSpec } from '@shared/spec.ts';
-import { hslToHex } from '@shared/palette.ts';
 import { STRINGS, type Lang } from '../i18n.ts';
-import { marblePattern } from './MarbleAppearance.ts';
+import { rivalFor } from './RivalRoster.ts';
+import { drawRivalEmblem } from './RivalEmblem.ts';
 interface BroadcastTimeline { summary: { endTime: number; finishOrder: { id: number }[] }; firstFinishTime: number }
 interface BroadcastSample { standings: ArrayLike<number> }
 
@@ -29,18 +29,13 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
   panel.position.z = -2; panel.renderOrder = 9_000; panel.frustumCulled = false;
   const group = new Group(); group.name = 'broadcast-overlay'; group.add(panel);
   let lang: Lang = 'es', lastTick = -1, lastMode = '';
-  const traits = new Map(spec.marbles.map(m => [m.id, m]));
+  const traits = new Map(spec.marbles.map(m => [m.id, rivalFor(spec.seed, m.id)]));
   const label = (key: 'broadcast.start' | 'broadcast.race' | 'broadcast.winner'): string => STRINGS[lang][key];
   const marker = (id: number, x: number, y: number): void => {
-    const marble = traits.get(id)!, color = hslToHex(marble.hue, marble.sat, marble.light);
-    const pattern = marblePattern(spec.seed, id).family;
-    context.fillStyle = color; context.beginPath(); context.arc(x, y, 26, 0, Math.PI * 2); context.fill();
-    context.lineWidth = 5; context.strokeStyle = '#f2f0e3';
-    if (pattern === 'eye') { context.beginPath(); context.arc(x, y, 9, 0, Math.PI * 2); context.stroke(); }
-    else if (pattern === 'bands') for (const offset of [-10, 6]) {
-      context.beginPath(); context.moveTo(x + offset - 8, y - 17); context.lineTo(x + offset + 8, y + 17); context.stroke();
-    }
-    else { context.beginPath(); context.moveTo(x - 20, y + 10); context.lineTo(x + 20, y - 10); context.stroke(); }
+    const rival = traits.get(id)!;
+    context.fillStyle = rival.base; context.beginPath(); context.arc(x, y, 26, 0, Math.PI * 2); context.fill();
+    context.lineWidth = 2; context.strokeStyle = rival.color; context.stroke();
+    drawRivalEmblem(context, rival, x, y, 38);
   };
   const draw = (time: number, sample: BroadcastSample, timeline: BroadcastTimeline, caption?: string): void => {
     context.clearRect(0, 0, 1024, 512);

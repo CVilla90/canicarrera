@@ -4,10 +4,21 @@
 
 **Next milestone: beta .3 — feature work complete; device acceptance pending.**
 
+**Local graphics pass (2026-10-24):** The twelve reference Rolling Rivals now
+provide a seeded eight-racer cast with their own emblems, colors and rolling
+markings. Track and terrain materials, reflections and surface-world skies have
+a small detail upgrade. Magma has a raised orange lava lake below the finish,
+scattered ponds at local elevations, subtle surface movement and occasional tiny
+bubbles/embers. Fire dragons, ember salamanders and basalt golems replace its
+placeholder spectators. Light retains simpler shading and fewer effects.
+Race physics and outcomes are unchanged.
+
 **Development status (2026-10-12):** Setup offers Space, Jungle, Desert, Glacier,
 Magma and Grand Prix, including selectable split/merge races. Jungle uses a
 wider half-log with pale heartwood and dark bark; Magma uses a rock half-channel
-over flowing lava with volcanic effects. Space keeps the transparent tube and
+over matte rocky terrain, with discrete orange lava flows, basalt boulders and
+active/dormant craters. Its local art pass removes the all-over glowing veins
+and softens volcanic effects. Space keeps the transparent tube and
 adds cosmic scenery. Warp speed, its portals and its camera zoom have been removed
 from regular and split races at the user's request.
 New races run about twenty seconds longer; accepted cinematic inserts last a

@@ -85,6 +85,19 @@ specification, restarts at time zero, and leaves race outcomes unchanged.
 
 ## Deterministic visual work
 
+Rival identity is client presentation: `RivalRoster.ts` maps seed and marble ID
+to the reference cast on a named cosmetic stream. Keep renderer, HUD and encoded
+broadcast names/colors/emblems aligned without rewriting generated marble traits
+or their simulation names. Surface detail and lake animation also use only
+absolute simulation time. Magma's contained lake and scattered ponds must clip to
+actual terrain triangles and reserve their full basins against the course,
+volcanoes and ordinary props. Cap the main lake below the actual finish anchor,
+including surface lift and tiny animation displacement. Local ponds follow
+their surrounding terrain and may be above the finish. Main-lake banks may rise
+inside their reserved footprint; keep the outer landscape and course clear.
+Magma mascot footprints must bound complete animated poses at maximum scale;
+omit unsafe stands and ground the supports on the actual terrain triangles.
+
 Desert uses the flat-road contact contract with railway dressing. Steel stays
 outside the full marble envelope; sleepers/ballast stay below the running bed.
 Trestles use complete pier/beam clearance and reserve authored mine passages.

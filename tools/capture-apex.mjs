@@ -81,12 +81,16 @@ try {
     }
     return {spec:r.spec, total:r.track?.total??[...r.graph.edges.values()].reduce((sum,e)=>sum+e.length,0), finishS:r.track?.finishS??r.graph.finishProgress, preset:r.renderPreset.id,
       splitShot:r.timeline.splitShot??null,
-      water:r.world?.water??null,waterTime,setPiece:r.world?.setPiece??null,passageTimes,
+      water:r.world?.water??null,waterTime,lavaLake:r.world?.lavaLake??null,lavaPonds:r.world?.lavaPonds??[],
+      finishHeight:r.graph?r.graph.exit.table.frameAt(r.graph.finishLocalS).p.y:r.track.table.frameAt(r.track.finishS).p.y,
+      mascots:r.cast?.instances.map(i=>i.group.userData.kind)??[],setPiece:r.world?.setPiece??null,passageTimes,
       cameraPlan:r.timeline?.plan,traceBytes:r.timeline?.byteLength,
       presentationBuildMs:r.presentationBuildMs,cameraPlanBuildMs:r.cameraPlanBuildMs,
       firstFinish:sim.finishOrder[0].finishTime+3,lastFinish:sim.endTime};
   })()`);
   if(state.preset!==preset) throw new Error(`Requested ${preset}, loaded ${state.preset}`);
+  if(state.lavaLake && state.lavaLake.level+.032>=state.finishHeight)
+    throw new Error('Main lava lake surface is above the finish line');
   if(args.get('times')==='passage' && state.passageTimes.length!==5)
     throw new Error('Requested mountain traversal but this course has no complete safe passage.');
   if(args.get('force-water-camera')==='true' && state.water && state.waterTime !== null) {
@@ -155,6 +159,49 @@ try {
     }
   }
   let patterns;
+  if(args.get('mascots')==='true') {
+    const data=await evaluate(page,`(() => {
+      const r=window.__canicarrera,scene=new r.scene.constructor();scene.background=r.scene.background.clone().set('#211b25');scene.environment=r.scene.environment;
+      const lights=r.lightGroup.clone();lights.traverse(o=>{if(o.isDirectionalLight){o.castShadow=false;o.position.set(o.name==='world-key-light'?4:-4,6,5);o.target.position.set(0,1,0);}});scene.add(lights);
+      const camera=r.camera.clone();camera.fov=35;camera.position.set(0,1.8,11);camera.up.set(0,1,0);camera.lookAt(0,1.6,0);camera.updateProjectionMatrix();
+      const kinds=['dragon','salamandra','golem'],labels=['FIRE DRAGON','EMBER SALAMANDER','BASALT GOLEM'];
+      kinds.forEach((kind,i)=>{
+        const instance=r.cast?.instances.find(i=>i.group.userData.kind===kind);if(!instance)throw Error('Missing mascot '+kind);
+        const model=instance.group.clone(true);model.position.set((i-1)*3.1,0,0);model.rotation.set(0,kind==='salamandra'?.6:.25,0);model.scale.setScalar(1);scene.add(model);
+      });
+      r.renderer.render(scene,camera);
+      const canvas=document.createElement('canvas');canvas.width=r.renderer.domElement.width;canvas.height=r.renderer.domElement.height;
+      const ctx=canvas.getContext('2d');ctx.drawImage(r.renderer.domElement,0,0);ctx.textAlign='center';ctx.fillStyle='#f2c795';ctx.font='bold 27px Arial';ctx.fillText('THE MAGMA CAST',canvas.width/2,54);
+      labels.forEach((label,i)=>{const p=camera.position.clone().set((i-1)*3.1,-.4,0).project(camera);ctx.font='bold 17px Arial';ctx.fillText(label,(p.x*.5+.5)*canvas.width,(-p.y*.5+.5)*canvas.height);});
+      scene.clear();return canvas.toDataURL('image/png');
+    })()`);
+    await writeFile(join(out,'mascots.png'),Buffer.from(data.split(',')[1],'base64'));
+  }
+  if(args.get('lake')==='true') {
+    const data=await evaluate(page,`(() => {const r=window.__canicarrera,l=r.world.lavaLake;if(!l)throw Error('No lava lake');
+      const p=r.camera.position.clone(),q=r.camera.quaternion.clone(),up=r.camera.up.clone();
+      r.camera.position.set(l.x+l.radius*.9,l.level+l.radius*.95,l.z+l.radius*1.15);r.camera.up.set(0,1,0);r.camera.lookAt(l.x,l.level,l.z);
+      r.draw();const data=r.renderer.domElement.toDataURL('image/png');r.camera.position.copy(p);r.camera.quaternion.copy(q);r.camera.up.copy(up);return data;})()`);
+    await writeFile(join(out,'lava-lake.png'),Buffer.from(data.split(',')[1],'base64'));
+  }
+  if(args.get('lava-life')==='true') {
+    const frames=await evaluate(page,`(() => {
+      const r=window.__canicarrera,life=r.world.group.getObjectByName('magma-lava-life'),bubbles=life?.getObjectByName('lava-tiny-bubbles');
+      if(!life?.userData.bubbleTimes.length)throw Error('No bubble sites');
+      const base=life.userData.bubbleTimes[0],result=[];
+      for(const [phase,time] of [['formation',base],['burst',base+.7],['settled',base+1.5]]) {
+        r.renderFrameAt(time,1/60);const matrix=r.marbleMeshes[0].matrix.clone();bubbles.getMatrixAt(0,matrix);
+        const target=r.camera.position.clone().setFromMatrixPosition(matrix);
+        r.camera.position.copy(target);r.camera.position.y+=1.05;r.camera.position.z+=1.55;r.camera.position.x+=.35;
+        r.camera.up.set(0,1,0);r.camera.lookAt(target);r.draw();
+        const sparks=life.getObjectByName('lava-sparse-burst-embers');
+        result.push({phase,time,visibleSparkAlphas:Array.from(sparks.geometry.attributes.aAlpha.array).filter(x=>x>0),bubbleRadius:Math.hypot(matrix.elements[0],matrix.elements[1],matrix.elements[2]),data:r.renderer.domElement.toDataURL('image/png')});
+      }
+      return result;
+    })()`);
+    for(const frame of frames){await writeFile(join(out,'lava-'+frame.phase+'.png'),Buffer.from(frame.data.split(',')[1],'base64'));delete frame.data;}
+    await writeFile(join(out,'lava-life.json'),JSON.stringify(frames,null,2));
+  }
   if(args.get('patterns')==='true') {
     patterns=await evaluate(page, `(() => {
       const meshes=window.__canicarrera.marbleMeshes;
@@ -174,6 +221,30 @@ try {
     })()`);
     await writeFile(join(out,'patterns.png'),Buffer.from(patterns.data.split(',')[1],'base64'));
     delete patterns.data;
+  }
+  if(args.get('rivals')==='true') {
+    const result=await evaluate(page,`(() => {
+      const r=window.__canicarrera;
+      const cast=new r.marbles.constructor({seed:r.spec.seed,marbles:Array.from({length:12},(_,id)=>({...r.spec.marbles[0],id}))},r.renderPreset,'channel');
+      const scene=new r.scene.constructor();scene.background=r.scene.background.clone().set('#08111f');scene.environment=r.scene.environment;
+      const lights=r.lightGroup.clone();lights.traverse(o=>{if(o.isDirectionalLight){o.castShadow=false;o.position.set(o.name==='world-key-light'?4:-4,6,5);o.target.position.set(0,0,0);}});scene.add(lights);
+      const camera=r.camera.clone();camera.fov=35;camera.position.set(0,0,8.2);camera.up.set(0,1,0);camera.lookAt(0,0,0);camera.updateProjectionMatrix();
+      const order=['Blaze','Frost','Clover','Shadow','Bolt','Violet','Ember','Surge','Pinkie','Pearl','Aurum','Nova'];
+      const meshes=cast.meshes.slice().sort((a,b)=>order.indexOf(a.userData.rival.name)-order.indexOf(b.userData.rival.name));
+      meshes.forEach((mesh,i)=>{mesh.position.set((i%6-2.5)*1.17,.88-Math.floor(i/6)*1.65,0);mesh.scale.setScalar(1.3);scene.add(mesh);});
+      try {
+        r.renderer.render(scene,camera);
+        const canvas=document.createElement('canvas');canvas.width=r.renderer.domElement.width;canvas.height=r.renderer.domElement.height;
+        const ctx=canvas.getContext('2d');ctx.drawImage(r.renderer.domElement,0,0);ctx.textAlign='center';
+        ctx.fillStyle='#f5d28b';ctx.font='600 14px Arial';ctx.fillText('ROLLING RIVALS  /  MATERIAL STUDY',canvas.width/2,48);
+        ctx.fillStyle='#edf2fb';ctx.font='bold 32px Arial';ctx.fillText('THE 12 RIVALS',canvas.width/2,91);
+        meshes.forEach(mesh=>{const p=mesh.position.clone();p.y-=.6;p.project(camera);
+          ctx.fillStyle=mesh.userData.rival.color;ctx.font='bold 19px Arial';ctx.fillText(mesh.userData.rival.name.toUpperCase(),(p.x*.5+.5)*canvas.width,(-p.y*.5+.5)*canvas.height);});
+        return {data:canvas.toDataURL('image/png'),cast:meshes.map(m=>m.userData.rival.name),preset:r.renderPreset.id};
+      } finally {cast.dispose();scene.clear();}
+    })()`);
+    await writeFile(join(out,'rivals.png'),Buffer.from(result.data.split(',')[1],'base64'));
+    delete result.data;await writeFile(join(out,'rivals.json'),JSON.stringify(result,null,2));
   }
   if(args.get('overview') !== 'false') {
     const data = await evaluate(page, `(() => {

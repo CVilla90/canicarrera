@@ -1668,6 +1668,8 @@ section('Device memory budget');
 testApex(check);
 testRailway(check);
 const { testLogMagma } = await import('./test-log-magma.ts');
+const { testMagmaMascots } = await import('./test-magma-mascots.ts');
+testMagmaMascots(check);
 testLogMagma(check);
 testWaterfallCamera(check);
 testTrackGraph(check);

@@ -3,12 +3,83 @@ import { AdditiveBlending, BufferAttribute, BufferGeometry, CircleGeometry, Colo
   Group, Mesh, MeshStandardMaterial, Points, ShaderMaterial } from 'three';
 import { stream } from '@shared/rng.ts';
 import { eruptionParticle, volcanoHeight, type MagmaLayout, type Volcano } from './MagmaLayout.ts';
+import type { GroundHeightAt } from './WorldLayout.ts';
+import { lavaLakePositions, type LavaLake } from './LavaLakeLayout.ts';
+import type { TerrainHeightfield } from './TerrainLayout.ts';
+import { buildLavaLife } from './LavaLife.ts';
 
-/** World-coordinate liquid veins and crust rafts. Shared by floor and mountain streams. */
+// Keep the complete formation inside the existing reserved radius. The smaller
+// rock cone leaves room for lava to reach the surrounding ground.
+const CONE_RADIUS = .72;
+
+export function buildLavaLakeMesh(lake: LavaLake, terrain: TerrainHeightfield, ponds: readonly LavaLake[] = [], seed='', preset='estandar') {
+  const flow=lakeMaterial(),geometry=new BufferGeometry();
+  // One material and draw for the lake and all scattered ponds, including Light.
+  const parts=[lake,...ponds].map(basin=>lavaLakePositions(basin,terrain));
+  const positions=new Float32Array(parts.reduce((sum,p)=>sum+p.length,0));
+  let offset=0;for(const part of parts){positions.set(part,offset);offset+=part.length;}
+  geometry.setAttribute('position',new BufferAttribute(positions,3));geometry.computeVertexNormals();
+  const mesh=new Mesh(geometry,flow.material);mesh.name='magma-bottom-lava-lake';
+  const life=buildLavaLife(seed,[lake,...ponds],terrain,preset),group=new Group();group.name='magma-lava-basins';group.add(mesh,life.group);
+  return {mesh,group,update:(time:number)=>{flow.update(time);life.update(time);},setPreset:life.setPreset};
+}
+
+/** Broad slow convection and cooled islands; no periodic river pattern on a lake. */
+function lakeMaterial() {
+  const time={value:0};
+  const material=new MeshStandardMaterial({color:0x42170c,roughness:.78,metalness:.02,
+    emissive:0xdb3c12,emissiveIntensity:.8,side:DoubleSide,envMapIntensity:.18});
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.uLakeTime=time;
+    shader.vertexShader='varying vec3 vLakePosition;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+      `#include <begin_vertex>
+       vLakePosition=position;
+       transformed.y+=.012*sin(position.x*.25+uLakeTime*.35)*sin(position.z*.19-uLakeTime*.25);`);
+    shader.vertexShader='uniform float uLakeTime;\n'+shader.vertexShader;
+    shader.fragmentShader=/* glsl */ `
+      varying vec3 vLakePosition; uniform float uLakeTime;
+      float lakeHash(vec2 p){p=fract(p*vec2(123.34,456.21));p+=dot(p,p+45.32);return fract(p.x*p.y);}
+      float lakeNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+        return mix(mix(lakeHash(i),lakeHash(i+vec2(1,0)),f.x),mix(lakeHash(i+vec2(0,1)),lakeHash(i+vec2(1,1)),f.x),f.y);}
+    `+shader.fragmentShader;
+    shader.fragmentShader=shader.fragmentShader.replace('#include <emissivemap_fragment>',/* glsl */ `
+      #include <emissivemap_fragment>
+      vec2 lakeP=vLakePosition.xz*.19;
+      vec2 drift=vec2(uLakeTime*.014,-uLakeTime*.009);
+      vec2 warp=vec2(lakeNoise(lakeP*.3+drift),lakeNoise(lakeP*.3+vec2(19.7,34.2)-drift));
+      float crustField=lakeNoise(lakeP*.85+warp*2.)*.68+lakeNoise(lakeP*2.1-warp)*.32;
+      float molten=1.-smoothstep(.47,.66,crustField);
+      float heat=lakeNoise(lakeP*.4+warp+drift);
+      vec3 orange=mix(vec3(.52,.025,.002),vec3(.9,.10,.006),heat);
+      totalEmissiveRadiance=orange*molten*.95;
+      diffuseColor.rgb=mix(vec3(.018,.012,.014),vec3(.16,.027,.004),molten);
+      roughnessFactor=mix(.98,.58,molten);
+    `);
+  };
+  material.customProgramCacheKey=()=>'magma-contained-lake-v1';
+  return {material,update:(t:number)=>{time.value=t;}};
+}
+
+/** Quiet cooled rock for terrain; molten orange is confined to authored flows. */
 export function magmaMaterial(flow = false) {
+  if (!flow) {
+    const material = new MeshStandardMaterial({ color: 0x49434a, roughness: .97, metalness: 0, side: DoubleSide });
+    material.onBeforeCompile = shader => {
+      shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;')
+        .replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvRockPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;');
+      shader.fragmentShader = shader.fragmentShader.replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          vec2 p = vRockPosition.xz;
+          float broad = sin(p.x * .047 + sin(p.y * .061)) * sin(p.y * .039 + cos(p.x * .033));
+          float grain = sin(p.x * .61 + sin(p.y * .37)) * sin(p.y * .49);
+          diffuseColor.rgb *= .88 + broad * .09 + grain * .025;`);
+    };
+    material.customProgramCacheKey = () => 'magma-cooled-rock-v2';
+    return { material, update: (_t: number) => {} };
+  }
   const time = { value: 0 };
-  const material = new MeshStandardMaterial({ color: 0x50342b, roughness: .73, metalness: .08,
-    emissive: 0xff6414, emissiveIntensity: 1.8, side: DoubleSide });
+  const material = new MeshStandardMaterial({ color: 0x622d1b, roughness: .73, metalness: .02,
+    emissive: 0xe65c20, emissiveIntensity: .8, side: DoubleSide });
   material.onBeforeCompile = shader => {
     shader.uniforms.uLavaTime = time;
     shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vLavaPosition;')
@@ -17,16 +88,16 @@ export function magmaMaterial(flow = false) {
       uniform float uLavaTime; varying vec3 vLavaPosition;
       float lavaNoise(vec2 p) { return sin(p.x + sin(p.y * 1.17)) * sin(p.y * .73 + cos(p.x * .81)); }`);
     shader.fragmentShader = shader.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
-      vec2 p = vLavaPosition.xz * ${flow ? '.85' : '.21'};
+      vec2 p = vLavaPosition.xz * .85;
       float n = lavaNoise(p + vec2(uLavaTime * .045, -uLavaTime * .035));
       float small = lavaNoise(p * 3.3 + vec2(-uLavaTime * .11, uLavaTime * .08));
-      float molten = ${flow ? '.72 + .28 * smoothstep(-.6, .6, small)' : '1.0 - smoothstep(.12, .45, abs(n + small * .15))'};
-      vec3 hot = mix(vec3(1.0, .025, .002), vec3(1.0, .27, .012), molten * molten);
-      totalEmissiveRadiance = hot * molten * ${flow ? '1.9' : '1.05'};
+      float molten = .5 + .5 * smoothstep(-.5, .6, small + n * .2);
+      vec3 hot = mix(vec3(.62, .055, .008), vec3(.9, .16, .012), molten * molten);
+      totalEmissiveRadiance = hot * molten * .95;
       diffuseColor.rgb = mix(vec3(.035, .023, .025), vec3(.18, .052, .008), molten);
       roughnessFactor = mix(.94, .43, molten);`);
   };
-  material.customProgramCacheKey = () => `magma-flow-${flow}-v1`;
+  material.customProgramCacheKey = () => 'magma-orange-flow-v2';
   return { material, update: (t: number) => { time.value = t; } };
 }
 
@@ -35,7 +106,7 @@ function mountainGeometry(v: Volcano) {
   const rings = [0, .08, .12, .17, .19, ...Array.from({ length: 41 }, (_, i) => .2 + i * .02)];
   for (const radius of rings) for (let j = 0; j <= segments; j++) {
     const angle = j * Math.PI * 2 / segments;
-    const r = radius * v.radius * .97 * (1 + .025 * Math.sin(angle * 7 + v.rotation));
+    const r = radius * v.radius * CONE_RADIUS * .97 * (1 + .025 * Math.sin(angle * 7 + v.rotation));
     positions.push(v.x + Math.cos(angle) * r, volcanoHeight(v, radius, angle), v.z + Math.sin(angle) * r);
   }
   for (let i = 0; i < rings.length - 1; i++) for (let j = 0; j < segments; j++) {
@@ -46,18 +117,21 @@ function mountainGeometry(v: Volcano) {
   g.setIndex(indices); g.computeVertexNormals(); return g;
 }
 
-function flowingGeometry(v: Volcano) {
+function flowingGeometry(v: Volcano, groundAt: GroundHeightAt) {
   const positions: number[] = [], indices: number[] = [];
   for (let river = 0; river < v.streams; river++) {
     const baseAngle = v.rotation + river * Math.PI * 2 / v.streams;
     for (let i = 0; i <= 40; i++) {
-      const radius = .17 + i / 40 * .8;
+      const radius = .17 + i / 40 * 1.18;
       const angle = baseAngle + Math.sin(i * .18 + river) * .06;
-      const r = radius * v.radius * .97 * (1 + .025 * Math.sin(angle * 7 + v.rotation));
+      const r = radius * v.radius * CONE_RADIUS * .97 * (1 + .025 * Math.sin(angle * 7 + v.rotation));
       const half = .3 + radius * .65;
-      const y = volcanoHeight(v, radius, angle) + .16;
-      positions.push(v.x + Math.cos(angle) * r - Math.sin(angle) * half, y, v.z + Math.sin(angle) * r + Math.cos(angle) * half,
-        v.x + Math.cos(angle) * r + Math.sin(angle) * half, y, v.z + Math.sin(angle) * r - Math.cos(angle) * half);
+      for (const side of [1, -1]) {
+        const x = v.x + Math.cos(angle) * r - Math.sin(angle) * half * side;
+        const z = v.z + Math.sin(angle) * r + Math.cos(angle) * half * side;
+        const y = Math.max(volcanoHeight(v, radius, angle), groundAt(x, z)) + .16;
+        positions.push(x, y, z);
+      }
       if (i) { const k = positions.length / 3 - 2; indices.push(k - 2, k - 1, k, k - 1, k + 1, k); }
     }
   }
@@ -83,21 +157,26 @@ function particles(name: string, count: number, hex: number, additive = false) {
   return points;
 }
 
-export function buildMagmaWorld(layout: MagmaLayout, preset: string) {
+export function buildMagmaWorld(layout: MagmaLayout, preset: string, groundAt?: GroundHeightAt) {
   const group = new Group(); group.name = 'magma-volcanic-world';
   const rock = new MeshStandardMaterial({ color: 0x686066, roughness: 1, flatShading: true });
   const flow = magmaMaterial(true);
   const sparkCount = 96, smokeCount = 30;
-  const sparks = particles('volcano-eruption-sparks', layout.volcanoes.length * sparkCount, 0xffb93a, true);
+  const sparks = particles('volcano-eruption-sparks', layout.volcanoes.length * sparkCount, 0xff7833, true);
   const smoke = particles('volcano-smoke-and-ash', layout.volcanoes.length * smokeCount, 0x82777d);
   group.add(sparks, smoke);
   for (const v of layout.volcanoes) {
     const mountain = new Mesh(mountainGeometry(v), rock); mountain.name = `volcano-crater-${v.id}`;
-    const streams = new Mesh(flowingGeometry(v), flow.material); streams.name = `volcano-flowing-lava-${v.id}`;
-    const pool = new Mesh(new CircleGeometry(v.radius * .095, 32), flow.material);
-    pool.name = `volcano-crater-lava-${v.id}`; pool.rotation.x = -Math.PI / 2;
-    pool.position.set(v.x, v.y + v.height * .88, v.z);
-    group.add(mountain, streams, pool);
+    group.add(mountain);
+    // Alternate quiet, cooled craters with active ones rather than repeating
+    // glowing streams and smoke on every mountain.
+    if (v.id % 3 !== 1) {
+      const streams = new Mesh(flowingGeometry(v, groundAt ?? (() => v.y)), flow.material); streams.name = `volcano-flowing-lava-${v.id}`;
+      const pool = new Mesh(new CircleGeometry(v.radius * CONE_RADIUS * .095, 32), flow.material);
+      pool.name = `volcano-crater-lava-${v.id}`; pool.rotation.x = -Math.PI / 2;
+      pool.position.set(v.x, v.y + v.height * .88, v.z);
+      group.add(streams, pool);
+    }
   }
   // Prefix ordering preserves each particle's trajectory when quality changes.
   let tier = preset;
@@ -117,14 +196,14 @@ export function buildMagmaWorld(layout: MagmaLayout, preset: string) {
       for (let i = 0; i < sparkCount; i++) {
         const k = vIndex * sparkCount + i, p = eruptionParticle(v, i, time);
         sp.setXYZ(k, p.x, p.y, p.z); ss.setX(k, .11 + i % 5 * .035);
-        sa.setX(k, p.alive && i < sparkBudget ? .9 : 0);
+        sa.setX(k, v.id % 3 !== 1 && p.alive && i < sparkBudget ? .5 : 0);
       }
       for (let i = 0; i < smokeCount; i++) {
         const k = vIndex * smokeCount + i, age = ((time * .065 + smokePhases[i] + v.phase) % 1 + 1) % 1;
         const angle = i * 2.39996, drift = age * v.radius * .2;
         mp.setXYZ(k, v.x + Math.cos(angle) * (1 + age * 2) + drift,
           v.y + v.height + age * 29, v.z + Math.sin(angle) * (1 + age * 2));
-        ms.setX(k, 2.1 + age * 6); ma.setX(k, i < smokeBudget ? Math.sin(age * Math.PI) * .37 : 0);
+        ms.setX(k, 2.1 + age * 6); ma.setX(k, v.id % 3 !== 1 && i < smokeBudget ? Math.sin(age * Math.PI) * .2 : 0);
       }
     }
     for (const a of [sp, ss, sa, mp, ms, ma]) a.needsUpdate = true;

@@ -5,6 +5,7 @@ import { buildGraphTerrainHeightfield, withTerrainHeight } from './TerrainLayout
 import { buildWaterFeatureLayout, carvedWaterHeight } from './WaterFeatureLayout.ts';
 import { buildJungleLayout } from './JungleLayout.ts';
 import { buildMagmaLayout } from './MagmaLayout.ts';
+import { buildLavaLake, buildLavaPonds, lavaTerrain } from './LavaLakeLayout.ts';
 import { buildPropLayout, type PlanPoint, type SceneryCourse, type PropExclusionZone } from './WorldLayout.ts';
 import type { Palette } from '@shared/palette.ts';
 import { buildAttributionLayout } from './AttributionLayout.ts';
@@ -32,19 +33,23 @@ export function graphSceneryCourse(graph: TrackGraph): SceneryCourse {
 }
 
 export function buildGraphWorldLayout(graph: TrackGraph, palette: Palette, seed: string, billboards=false) {
-  const course = graphSceneryCourse(graph), base = buildGraphTerrainHeightfield(graph, palette.groundRelief, palette.name === 'jungla' ? 128 : undefined);
+  const course = graphSceneryCourse(graph), base = buildGraphTerrainHeightfield(graph, palette.groundRelief, palette.name === 'jungla' || palette.name === 'magma' ? 128 : undefined);
   const exitOffset=course.finishS-graph.finishLocalS;
   // A crossing belongs to the common exit. Both separate routes remain fully
   // reserved by the course's physical anchors, with no jump across a junction.
   const water=palette.name==='jungla'?buildWaterFeatureLayout(course,seed,base.heightAt,[{startS:0,endS:exitOffset+24}]):null;
-  const terrain=water?withTerrainHeight(base,carvedWaterHeight(base.heightAt,water,base.cellSize)):base;
-  const volcanoes = palette.name === 'magma' ? buildMagmaLayout(course, seed, terrain.meshHeightAt) : null;
+  const lavaLake=palette.name==='magma'?buildLavaLake(course,seed,base):null;
+  const lavaPonds=lavaLake?buildLavaPonds(course,seed,base,lavaLake):[];
+  const lakeExclusions=lavaLake?[lavaLake,...lavaPonds].map(p=>p.propExclusion):[];
+  const terrain=water?withTerrainHeight(base,carvedWaterHeight(base.heightAt,water,base.cellSize)):lavaLake?lavaTerrain(base,[lavaLake,...lavaPonds]):base;
+  const volcanoes = palette.name === 'magma' ? buildMagmaLayout(course, seed, terrain.meshHeightAt,lakeExclusions) : null;
   const exclusions:PropExclusionZone[] = volcanoes?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? [];
   if(water)exclusions.push(water.propExclusion);
+  exclusions.push(...lakeExclusions);
   const attribution=billboards ? buildAttributionLayout({...course,tubeRadius:graph.spec.halfWidth,
     landmarks:[45,100,exitOffset+50,exitOffset+110,course.finishS-50].map(s=>({s}))},seed,{propExclusions:exclusions}) : {billboards:[],propExclusions:[],spectatorExclusions:[]};
   const reservations=[...exclusions,...attribution.propExclusions];
   const plants = palette.name === 'jungla' ? buildJungleLayout(course, seed, terrain.meshHeightAt, reservations) : [];
   const props = palette.name === 'jungla' ? [] : buildPropLayout(palette, course, seed, terrain.meshHeightAt, { exclusions:reservations });
-  return { terrain, course, water, volcanoes, plants, props, attribution };
+  return { terrain, course, water, lavaLake, lavaPonds, volcanoes, plants, props, attribution };
 }

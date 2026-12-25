@@ -6,6 +6,8 @@ import { PHYSICS, LEGACY_ARCHETYPE_NAMES } from '../shared/spec.ts';
 import { Vec3 } from '../shared/vec3.ts';
 import { marblePresentationPosition, roadContactPosition, roadRibbonData, ROAD_HALF_WIDTH, ROAD_CONTACT_GAP, writeRoadShadow, ROAD_SHADOW_VERTICES } from '../client/scene/TrackPresentation.ts';
 import { marblePattern, patternValue } from '../client/scene/MarbleAppearance.ts';
+import { RIVALS, rivalFor } from '../client/scene/RivalRoster.ts';
+import { EMBLEM_PATHS } from '../client/scene/RivalEmblem.ts';
 
 export function testApexPresentation(check:(name:string,condition:boolean,detail?:string)=>void) {
   console.log('\nAPEX rendered contact and marble patterns');
@@ -107,4 +109,19 @@ export function testApexPresentation(check:(name:string,condition:boolean,detail
   check('marble patterns remain continuous across the longitude seam and both poles',seams&&poles);
   check('every showcase marble retains dominant hue and a visible marking area',coverage);
   console.log(`       24 patterns; marked surface ${(minCoverage*100).toFixed(1)}–${(maxCoverage*100).toFixed(1)}%`);
+
+  const names=['Blaze','Frost','Clover','Shadow','Bolt','Violet','Ember','Surge','Pinkie','Pearl','Aurum','Nova'];
+  check('the reference cast includes all twelve named rivals and complete emblem artwork',
+    names.every(name=>RIVALS.some(r=>r.name===name))&&RIVALS.length===12&&RIVALS.every(r=>Boolean(EMBLEM_PATHS[r.emblem])));
+  const reached=new Set<string>();let unique=true,stable=true,untouched=true;
+  for(let i=0;i<30;i++) {
+    const spec=generateSpec(`RIVAL${i}`),before=JSON.stringify(spec);
+    const cast=spec.marbles.map(m=>rivalFor(spec.seed,m.id));
+    cast.forEach(r=>reached.add(r.name));
+    unique&&=new Set(cast.map(r=>r.name)).size===spec.marbles.length;
+    stable&&=cast.every((r,row)=>r===rivalFor(spec.seed,spec.marbles[row].id));
+    untouched&&=before===JSON.stringify(spec);
+  }
+  check('each race gets eight distinct repeatable rivals and every character can appear',unique&&stable&&reached.size===12);
+  check('rival presentation leaves the expanded physics spec unchanged',untouched);
 }

@@ -10,7 +10,7 @@
  * This is generated, never downloaded. A real HDRI would be 1-4 MB against a
  * bundle that is currently ~225 KB gzipped, it would need Object Storage or a
  * CDN, and it would be one more thing that can 404 in front of the user. A
- * gradient sky plus three bright cards, pushed through `PMREMGenerator`, gets
+ * gradient sky plus bright cards, pushed through `PMREMGenerator`, gets
  * most of the way there for zero bytes and about 15 ms once per race.
  *
  * The cards are deliberately HDR (colour components above 1). Clamped to white
@@ -110,12 +110,16 @@ export function buildEnvironment(
   );
   scene.add(sky);
 
-  // Three light cards, matching the three real lights in the scene so the
+  // Broad light cards, matching the real lights in the scene so the
   // reflections agree with the shading rather than fighting it.
   const cards: Array<{ color: Color; position: [number, number, number]; scale: [number, number, number] }> = [
     { color: hdr(palette.keyLight, 7 * gain), position: [16, 26, 12], scale: [16, 10, 0.4] },
     { color: hdr(palette.fillLight, 2.4 * gain), position: [-22, 8, -16], scale: [20, 12, 0.4] },
     { color: hdr(palette.ringA, 1.8 * gain), position: [0, -14, 20], scale: [26, 6, 0.4] },
+    // Thin neutral cards give polished surfaces a crisp reflection to read
+    // against the broad coloured lights, without increasing ambient exposure.
+    { color: hdr(0xe8f3ff, 4.2 * gain), position: [-12, 22, 22], scale: [3, 22, 0.2] },
+    { color: hdr(0xffe9c9, 2.8 * gain), position: [22, 5, -10], scale: [2, 16, 0.2] },
   ];
 
   const cardGeometry = new BoxGeometry(1, 1, 1);

@@ -43,7 +43,6 @@ import {
   Points,
   PointsMaterial,
   Quaternion,
-  ShaderMaterial,
   SphereGeometry,
   TorusGeometry,
   Vector3,
@@ -53,15 +52,17 @@ import {
 import type { Palette } from '@shared/palette.ts';
 import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
-import { buildPropLayout } from './WorldLayout.ts';
+import { buildPropLayout, type PropExclusionZone, type GroundHeightAt } from './WorldLayout.ts';
 import { buildTerrainHeightfield } from './TerrainLayout.ts';
 import { buildJungleLayout } from './JungleLayout.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
 import { buildWaterFeatureLayout, carvedWaterHeight, type WaterFeatureLayout } from './WaterFeatureLayout.ts';
 import { buildWaterWorld } from './WaterWorld.ts';
 import { buildMagmaLayout } from './MagmaLayout.ts';
-import { buildMagmaWorld, magmaMaterial } from './MagmaWorld.ts';
+import { buildMagmaWorld, buildLavaLakeMesh, magmaMaterial } from './MagmaWorld.ts';
+import { buildLavaLake, buildLavaPonds, lavaTerrain, type LavaLake } from './LavaLakeLayout.ts';
 import { buildSpaceWorld } from './SpaceWorld.ts';
+import { skyMaterial } from '../render/sky.ts';
 import { buildRailwayLayout } from './RailwayLayout.ts';
 import { buildRailwaySupports } from './RailwayWorld.ts';
 import { buildTunnelMountainLayout, type TunnelMountainLayout } from './TunnelMountainLayout.ts';
@@ -81,32 +82,6 @@ import {
   type TunnelSetPieceLayout,
 } from './SetPieceLayout.ts';
 
-const SKY_VERTEX = /* glsl */ `
-  varying vec3 vDir;
-  void main() {
-    vDir = normalize(position);
-    gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-  }
-`;
-
-/**
- * Horizon-weighted, not a linear top-to-bottom ramp.
- *
- * A linear gradient puts the colour change in the middle of the frame, where
- * the camera spends most of its time looking, and it reads as a painted
- * backdrop. Weighting it towards the horizon keeps the transition where the sky
- * actually changes.
- */
-const SKY_FRAGMENT = /* glsl */ `
-  varying vec3 vDir;
-  uniform vec3 uHigh;
-  uniform vec3 uHorizon;
-  void main() {
-    float h = clamp(normalize(vDir).y, 0.0, 1.0);
-    gl_FragColor = vec4(mix(uHorizon, uHigh, pow(h, 0.6)), 1.0);
-  }
-`;
-
 export interface WorldParts {
   group: Group;
   motes: { points: Points; drift: Vector3; span: number; initial: Float32Array } | null;
@@ -114,6 +89,10 @@ export interface WorldParts {
   attribution: AttributionLayout;
   setPreset?: (preset: string) => void;
   water: WaterFeatureLayout | null;
+  lavaLake?: LavaLake | null;
+  lavaPonds?: readonly LavaLake[];
+  characterReservations?: readonly PropExclusionZone[];
+  characterGroundAt?: GroundHeightAt;
   updateWater?: (time: number) => void;
   updateForest?: (time: number) => void;
   updateVolcanoes?: (time: number) => void;
@@ -751,9 +730,12 @@ export function buildWorld(
 ): WorldParts {
   const group = new Group();
   group.name = 'world';
-  const terrain = palette.kind === 'surface'
-    ? buildTerrainHeightfield(track, palette.groundRelief, palette.name === 'jungla' ? 128 : undefined)
+  const baseTerrain = palette.kind === 'surface'
+    ? buildTerrainHeightfield(track, palette.groundRelief, palette.name === 'jungla' || palette.name === 'magma' ? 128 : undefined)
     : null;
+  const lavaLake = palette.name === 'magma' && baseTerrain ? buildLavaLake(track,seed,baseTerrain) : null;
+  const lavaPonds = lavaLake && baseTerrain ? buildLavaPonds(track,seed,baseTerrain,lavaLake) : [];
+  const terrain = lavaLake && baseTerrain ? lavaTerrain(baseTerrain,[lavaLake,...lavaPonds]) : baseTerrain;
   // Authored crossings take priority. Attribution is then selected around
   // those intervals and, in turn, reserves its bounds before props or the cast
   // are placed. That ordering keeps every overlap intentional.
@@ -781,14 +763,16 @@ export function buildWorld(
   const railway = palette.name === 'desierto' && terrain
     ? buildRailwayLayout(track, terrain.heightAt, setPiece ? [setPiece.spectatorExclusion] : [])
     : null;
-  const magma = palette.name === 'magma' && terrain ? buildMagmaLayout(track, seed, terrain.meshHeightAt) : null;
-  const volcanoExclusions = magma?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? [];
+  const lakeExclusions = lavaLake ? [lavaLake,...lavaPonds].map(p=>p.propExclusion) : [];
+  const magma = palette.name === 'magma' && terrain ? buildMagmaLayout(track, seed, terrain.meshHeightAt, lakeExclusions) : null;
+  const volcanoExclusions = [...(magma?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? []),...lakeExclusions];
   const attribution: AttributionLayout = options.billboards
     ? buildAttributionLayout(track, seed, {
         exclusions: [...(setPiece ? [setPiece.spectatorExclusion] : []), ...(water ? [water.arcExclusion] : []), ...(options.grandPrix?.arcExclusions ?? [])],
         propExclusions: [...(setPiece ? [setPiece.propExclusion] : []), ...(water ? [water.propExclusion] : []), ...(railway?.propExclusions ?? []), ...volcanoExclusions, ...(options.grandPrix?.propExclusions ?? [])],
       })
     : { billboards: [], propExclusions: [], spectatorExclusions: [] };
+  const characterReservations:PropExclusionZone[]=[...volcanoExclusions,...attribution.propExclusions];
   if (palette.kind !== 'surface') {
     const space = buildSpaceWorld(track, seed, options.preset);
     group.add(space.group);
@@ -805,17 +789,7 @@ export function buildWorld(
   // ---- sky dome
   const sky = new Mesh(
     new SphereGeometry(Math.max(reach * 3, 400), 24, 16),
-    new ShaderMaterial({
-      side: BackSide,
-      depthWrite: false,
-      fog: false,
-      uniforms: {
-        uHigh: { value: new Color(palette.skyHigh) },
-        uHorizon: { value: new Color(palette.background) },
-      },
-      vertexShader: SKY_VERTEX,
-      fragmentShader: SKY_FRAGMENT,
-    }),
+    skyMaterial(palette),
   );
   sky.position.copy(centre);
   // Drawn first and never depth-tested against, so it can never occlude the
@@ -861,9 +835,12 @@ export function buildWorld(
     ground.position.set(centre.x, centre.y, centre.z);
     group.add(ground);
     if (magma && lavaFloor) {
-      const volcanoes = buildMagmaWorld(magma, options.preset ?? 'estandar');
-      group.add(volcanoes.group); setPreset = volcanoes.setPreset;
-      updateVolcanoes = time => { lavaFloor.update(time); volcanoes.update(time); };
+      const volcanoes = buildMagmaWorld(magma, options.preset ?? 'estandar', surfaceTerrain.meshHeightAt);
+      group.add(volcanoes.group);
+      const lake = lavaLake ? buildLavaLakeMesh(lavaLake,surfaceTerrain,lavaPonds,seed,options.preset) : null;
+      if(lake)group.add(lake.group);
+      setPreset=next=>{volcanoes.setPreset(next);lake?.setPreset(next);};
+      updateVolcanoes = time => { lavaFloor.update(time); volcanoes.update(time); lake?.update(time); };
     }
 
     if (railway) group.add(buildRailwaySupports(railway));
@@ -909,6 +886,7 @@ export function buildWorld(
           ...attribution.propExclusions,
         ],
       });
+      if(palette.name==='magma')for(const p of placements)characterReservations.push({points:[{x:p.x,z:p.z}],radius:p.radius});
       const matrix = new Matrix4();
       const pos = new Vector3();
       const quat = new Quaternion();
@@ -999,7 +977,8 @@ export function buildWorld(
     motes = { points, drift: moteDrift(palette), span, initial: array.slice() };
   }
 
-  return { group, motes, setPiece, attribution, setPreset, water, updateWater, updateForest, updateVolcanoes };
+  return { group, motes, setPiece, attribution, setPreset, water, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
+    characterReservations,characterGroundAt:terrain?.meshHeightAt };
 }
 
 /**
