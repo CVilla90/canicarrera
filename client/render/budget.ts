@@ -1,7 +1,7 @@
 /**
  * "How long am I willing to wait?" instead of "what settings should I pick?"
  *
- * Asking a user to choose between 1440p60/Alto and 1080p60/Ultra is asking them
+ * Asking a user to choose between 1440p60/Mid and 1080p60/High is asking them
  * to do arithmetic with a benchmark they have not seen. Asking how long they
  * will wait is a question they can actually answer, and it is the one they
  * really care about. So the budget is the control and the settings are the
@@ -19,7 +19,7 @@
  * motion; 4K of flat shading looks worse on YouTube than 1080p with bloom,
  * reflections and real motion blur — and it is a much bigger file. So the
  * ladder climbs to 1080p60 first, spends the next budget on visual presets, and
- * only reaches for more pixels once Ultra is already affordable.
+ * only reaches for more pixels once High is already affordable.
  */
 import { qualityById, pixelFactor, type Quality } from '../export/quality.ts';
 import {
@@ -56,10 +56,10 @@ export const LADDER: RenderPlan[] = [
   { qualityId: '720p30', presetId: 'estandar' },
   { qualityId: '1080p30', presetId: 'estandar' },
   { qualityId: '1080p60', presetId: 'estandar' },
+  { qualityId: '1080p30', presetId: 'alto' },
   { qualityId: '1080p60', presetId: 'alto' },
-  { qualityId: '1080p60', presetId: 'ultra' },
-  { qualityId: '1440p60', presetId: 'ultra' },
-  { qualityId: '2160p60', presetId: 'ultra' },
+  { qualityId: '1440p60', presetId: 'alto' },
+  { qualityId: '2160p60', presetId: 'alto' },
 ];
 
 export interface Budget {

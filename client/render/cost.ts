@@ -17,7 +17,7 @@
  * `drawCost` carries supersampling and motion blur. Both multiply the DRAW and
  * neither touches the ENCODE, because however many sub-frames were averaged to
  * produce it, the encoder still receives exactly one frame per output frame.
- * Charging preset cost to the whole pipeline would badly over-estimate Ultra on
+ * Charging preset cost to the whole pipeline would badly over-estimate High on
  * a machine with a slow software encoder — which is precisely the machine whose
  * user most needs the number to be right.
  */
@@ -43,7 +43,7 @@ export interface Throughput {
  * costs **3.2x** the baseline where the model predicted **21.6x** — because
  * this scene is geometry-bound, not fill-bound, so 2x supersampling is very
  * nearly free. Believing the model would have printed "~2 min 15 s" on a button
- * for a 20-second export and nobody would ever have chosen Ultra.
+ * for a 20-second export and nobody would ever have chosen it.
  *
  * The inverse is just as important: on a weak integrated GPU or a phone the
  * scene IS fill-bound, supersampling genuinely does cost 4x, and the same

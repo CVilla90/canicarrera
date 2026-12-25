@@ -28,7 +28,10 @@ export function buildLavaLife(seed:string,basins:readonly LavaLake[],terrain:Ter
     vertexShader:`attribute float aAlpha;attribute float aSize;varying float vAlpha;
       void main(){vAlpha=aAlpha;vec4 p=modelViewMatrix*vec4(position,1.);gl_PointSize=clamp(aSize*430./max(1.,-p.z),1.,7.);gl_Position=projectionMatrix*p;}`,
     fragmentShader:`uniform vec3 uColor;varying float vAlpha;
-      void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;gl_FragColor=vec4(uColor,vAlpha*(1.-r)*(1.-r));}`,
+      void main(){float r=length(gl_PointCoord-.5)*2.;if(r>1.)discard;gl_FragColor=vec4(uColor,vAlpha*(1.-r)*(1.-r));
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
   }));
   sparks.name='lava-sparse-burst-embers';sparks.frustumCulled=false;group.add(sparks);
   group.userData.bubbleTimes=sites.map(s=>(s.period-s.offset)%s.period+.65);

@@ -50,13 +50,15 @@ function lakeMaterial() {
       float crustField=lakeNoise(lakeP*.85+warp*2.)*.68+lakeNoise(lakeP*2.1-warp)*.32;
       float molten=1.-smoothstep(.47,.66,crustField);
       float heat=lakeNoise(lakeP*.4+warp+drift);
-      vec3 orange=mix(vec3(.52,.025,.002),vec3(.9,.10,.006),heat);
-      totalEmissiveRadiance=orange*molten*.95;
+      // Bright veins where the crust is splitting, dull red where it is closing.
+      float vein=1.-smoothstep(.0,.075,abs(lakeNoise(lakeP*1.7+warp*2.6+drift*2.)-.5));
+      vec3 orange=mix(vec3(.40,.018,.002),vec3(.95,.15,.012),heat);
+      totalEmissiveRadiance=(orange+vec3(1.5,.52,.09)*vein*heat)*molten;
       diffuseColor.rgb=mix(vec3(.018,.012,.014),vec3(.16,.027,.004),molten);
       roughnessFactor=mix(.98,.58,molten);
     `);
   };
-  material.customProgramCacheKey=()=>'magma-contained-lake-v1';
+  material.customProgramCacheKey=()=>'magma-contained-lake-v2';
   return {material,update:(t:number)=>{time.value=t;}};
 }
 
@@ -144,7 +146,10 @@ const PARTICLE_VERTEX = `attribute float aSize; attribute float aAlpha; varying 
     gl_PointSize = clamp(aSize * 550.0 / max(1.0,-p.z),1.0,110.0); gl_Position=projectionMatrix*p; }`;
 const PARTICLE_FRAGMENT = `uniform vec3 uColor; varying float vAlpha;
   void main(){ float r = length(gl_PointCoord-.5)*2.0; if(r>1.0)discard;
-    float soft = pow(1.0-r,1.5); gl_FragColor=vec4(uColor,vAlpha*soft); }`;
+    float soft = pow(1.0-r,1.5); gl_FragColor=vec4(uColor,vAlpha*soft);
+    #include <tonemapping_fragment>
+    #include <colorspace_fragment>
+  }`;
 
 function particles(name: string, count: number, hex: number, additive = false) {
   const g = new BufferGeometry();

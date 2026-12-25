@@ -15,7 +15,7 @@ restartable checkpoint for another person or coding assistant.
 | `client/export/` | Capability measurement, offline frame loop, WebCodecs, and MP4 output. |
 | `client/ui/` | React broadcast HUD and panels. |
 | `server/` | Express API, race curation/registry, static build hosting, and telemetry. |
-| `tools/run-tests.ts` | Framework-free deterministic and arithmetic regression suite. |
+| `tools/run-tests.ts` | Framework-free deterministic and arithmetic regression suite. Suites are listed in `tools/test-suites.ts`; `npx tsx tools/run-test-part.ts <names>` runs some of them, so parts can run side by side. |
 
 The central dependency direction is `shared -> consumers`. Scene or UI code may
 read a race; it must not feed cosmetic state back into the simulator.
@@ -443,3 +443,28 @@ Update `docs/CURRENT_WORK.md` at each stopping point with:
 Keep this document vendor-neutral. If a workflow requires a particular external
 tool, also describe the underlying standard action so a different contributor
 can continue without that tool.
+
+## Graphics tiers
+
+`client/render/presets.ts` is the only place that says what a tier contains. The
+ids stay `ligero`, `estandar` and `alto`; people see Low, Mid and High. A saved
+`ultra` opens High.
+
+- Low must stay cheap and must not download textures. Mid is computed in the
+  shader. Only High loads `client/public/textures/`.
+- A shader that Low draws goes straight to the screen, so a `ShaderMaterial` must
+  end with `#include <tonemapping_fragment>` and `#include <colorspace_fragment>`,
+  or Low shows it far too dark.
+- An unbound `sampler2DShadow` makes the driver drop the whole draw without a
+  message. Compile shadow code out when there is no shadow map.
+- Extra scenery is built after the camera plan, so plans and old links never
+  change. `GroundCoverLayout.ts` is pure data; Mid is always a subset of High.
+- After changing tier or loading a race, `RaceScene.warmUp()` prepares all
+  shaders in parallel. Drawing first freezes the page for seconds on a first visit.
+- `assetsReady()` resolves when surfaces and shaders are final. Exports and timing
+  must wait for it.
+- Time the GPU with `waitForGpu()` after a batch of frames. Without it a timing
+  measures how fast work can be queued; after every single frame it measures the
+  GPU's idle speed.
+- The export tier may be slower than real time; the live tier may not. That is
+  why `liveQuality.ts` and `budget.ts` are separate.

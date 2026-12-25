@@ -187,7 +187,8 @@ button {
 }
 
 .btn-ghost {
-  background: transparent;
+  /* Quiet, but still readable over grass and leaves. */
+  background: color-mix(in srgb, var(--color-slab) 64%, transparent);
   backdrop-filter: none;
 }
 

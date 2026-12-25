@@ -46,17 +46,12 @@ try {
   });
   const preset = args.get('preset') || 'estandar';
   if(await evaluate(page,`window.__canicarrera.renderPreset.id!==${JSON.stringify(preset)}`)) {
-    // Use the shipped controls so this works against both Vite and a production
+    // Use the shipped control so this works against both Vite and a production
     // bundle, without depending on development-only module URLs.
-    await evaluate(page,`(() => {const r=window.__canicarrera;r.sim.advanceTo(r.timeline.summary.videoDuration);r.lastSnapshotAt=0;r.updateVisuals(0);})()`);
-    await waitFor(page,`[...document.querySelectorAll('button')].some(b=>/^(exportar mp4|export mp4)$/i.test(b.textContent.trim()))`,10000,'preset chooser results');
-    await evaluate(page,`[...document.querySelectorAll('button')].find(b=>/^(exportar mp4|export mp4)$/i.test(b.textContent.trim())).click()`);await delay(150);
-    await evaluate(page,`(() => {const b=[...document.querySelectorAll('button')].find(b=>/opciones avanzadas|advanced options/i.test(b.textContent));if(b?.getAttribute('aria-expanded')==='false')b.click();})()`);await delay(150);
-    const label={ligero:'^(ligero|light)',estandar:'^(estándar|standard)',alto:'^(alto|high)',ultra:'^ultra'}[preset];
-    if(!label)throw Error(`Unknown preset ${preset}`);
-    await evaluate(page,`(() => {const b=[...document.querySelectorAll('button')].find(b=>new RegExp(${JSON.stringify(label)},'i').test(b.textContent.trim()));if(!b||b.disabled)throw Error('Preset unavailable');b.click();})()`);
+    await evaluate(page,`(() => {const s=[...document.querySelectorAll('select')].find(s=>[...s.options].some(o=>o.value==='auto'));
+      const o=[...s.options].find(o=>o.value===${JSON.stringify(preset)});if(!o||o.disabled)throw Error('Preset unavailable');
+      Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype,'value').set.call(s,o.value);s.dispatchEvent(new Event('change',{bubbles:true}));})()`);
     await waitFor(page,`window.__canicarrera.renderPreset.id===${JSON.stringify(preset)}`,10000,'selected preset');
-    await evaluate(page,`[...document.querySelectorAll('button')].find(b=>/^(cerrar|close)$/i.test(b.textContent.trim())).click()`);
   }
   const state = await evaluate(page, `(async () => {
     const r = window.__canicarrera; r.stop();

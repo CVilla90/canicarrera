@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 
 import { simulateRace as simulate, buildRaceScore as buildScore, RaceGenerationError } from '@shared/publicRace.ts';
 import { isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
@@ -17,7 +18,9 @@ import { RaceScene, type SceneSnapshot } from './scene/RaceScene.ts';
 import { probeCapability, estimateSeconds, type Capability } from './export/capabilities.ts';
 import { exportRace, downloadBlob, ExportAborted, type ExportProgress, type ExportResult } from './export/exportRace.ts';
 import { qualityById } from './export/quality.ts';
+import { deviceProfile } from './render/device.ts';
 import { presetById, DEFAULT_PRESET_ID, type PresetId } from './render/presets.ts';
+import { autoLivePlan, livePlan, loadLiveChoice, oneTierDown, saveLiveChoice, type LiveChoice } from './render/liveQuality.ts';
 import { planForBudget, budgetById, framesFor, DEFAULT_BUDGET_ID } from './render/budget.ts';
 import { createRace, fetchRace, requestRender, track, type RaceResult } from './lib/api.ts';
 import { detectLang, makeTranslate, type Lang } from './i18n.ts';
@@ -33,6 +36,7 @@ import { TimingTower } from './ui/TimingTower.tsx';
 import { StartLights } from './ui/StartLights.tsx';
 import { SeedPlate } from './ui/SeedPlate.tsx';
 import { ResultsCard } from './ui/ResultsCard.tsx';
+import { GraphicsPanel } from './ui/GraphicsPanel.tsx';
 import { AudioPanel } from './ui/AudioPanel.tsx';
 import { ExportPanel, type ExportPhase } from './ui/ExportPanel.tsx';
 import {
@@ -59,6 +63,8 @@ const RESIZE_DEBOUNCE_MS = 220;
 const AUTO_NEXT_DELAY_MS = 6000;
 const AUTO_NEXT_STORAGE_KEY = 'canicarrera.autoNext';
 
+
+const screenRatio = (): number => Math.min(window.devicePixelRatio, deviceProfile().maxPixelRatio);
 
 /** Auto-next is the broadcast default, but the viewer's choice is sticky. */
 function loadAutoNext(): boolean {
@@ -138,6 +144,14 @@ export function App(): React.ReactElement {
   const [presetId, setPresetId] = useState<PresetId>(DEFAULT_PRESET_ID);
   const [budgetId, setBudgetId] = useState(DEFAULT_BUDGET_ID);
   const [auto, setAuto] = useState(true);
+  // The race on screen has its own tier: it must keep up with the clock, and an
+  // export does not. `liveCeiling` is what this visit has proved too slow.
+  const [liveChoice, setLiveChoice] = useState<LiveChoice>(loadLiveChoice);
+  /** The speed test switches tiers itself; nothing else may meanwhile. */
+  const measuringRef = useRef(false);
+  const [liveCeiling, setLiveCeiling] = useState<PresetId | null>(null);
+  const { presetId: livePresetId, sharpness } = livePlan(liveChoice, autoLivePlan(capability?.benchmark ?? null,
+    window.innerWidth * window.innerHeight * screenRatio() ** 2, liveCeiling));
 
   const t = makeTranslate(lang);
 
@@ -281,8 +295,10 @@ export function App(): React.ReactElement {
       // the countdown is worse than one second of an honest "measuring" label.
       if (options.probe || previousWorkload!==scene.workloadKey) {
         setStatus('measuring');
-        const measured = await probeCapability(scene);
-        setCapability(measured);
+        measuringRef.current = true;
+        const measured = await probeCapability(scene).finally(() => { measuringRef.current = false; });
+        // Now, not at React's leisure: the tier this chooses is warmed up next.
+        flushSync(() => setCapability(measured));
         track('capability_probe', {
           tier: measured.tier,
           codec: measured.codec,
@@ -293,6 +309,7 @@ export function App(): React.ReactElement {
         });
       }
 
+      await scene.warmUp();
       scene.restart();
       scene.start();
       // From zero, matching the scene: the score's clock and the sim's clock are
@@ -455,13 +472,34 @@ export function App(): React.ReactElement {
     setPresetId(plan.presetId);
   }, [auto, capability, videoDuration, budgetId]);
 
-  // The preview is meant to show what the export will look like, so bloom,
-  // reflections and materials all apply to live playback. Only supersampling
-  // and motion blur are held back for the offline path, where a frame is
-  // allowed to cost ten times what a realtime frame can.
+  // While someone is choosing an export, the race behind the panel shows the
+  // tier they are about to export. The rest of the time it uses the live one.
+  // Supersampling and motion blur stay offline either way.
+  const shownPresetId = exportPanelOpen ? presetId : livePresetId;
   useEffect(() => {
-    sceneRef.current?.setRenderPreset(presetById(presetId));
-  }, [presetId]);
+    if (exportInFlight.current || measuringRef.current) return;
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.setRenderPreset(presetById(shownPresetId));
+    const ratio = screenRatio() * (exportPanelOpen ? 1 : sharpness);
+    if (Math.abs(scene.renderer.getPixelRatio() - ratio) < .001) return;
+    scene.setPixelRatio(ratio);
+    scene.setSize(window.innerWidth, window.innerHeight);
+    // `capability` too: a change made during a measurement waits for its end.
+  }, [shownPresetId, sharpness, exportPanelOpen, exportPhase, capability]);
+
+  // Auto promised smooth. If the real race is not, go down a tier for this visit.
+  useEffect(() => {
+    const scene = sceneRef.current;
+    if (!scene) return;
+    scene.onSlow = liveChoice === 'auto' && !exportPanelOpen ? () => setLiveCeiling(oneTierDown(livePresetId)) : null;
+  }, [liveChoice, livePresetId, exportPanelOpen, status]);
+
+  const chooseGraphics = useCallback((next: LiveChoice): void => {
+    saveLiveChoice(next);
+    setLiveCeiling(null);
+    setLiveChoice(next);
+  }, []);
 
   const chooseQuality = useCallback((id: string): void => {
     setAuto(false);
@@ -739,7 +777,8 @@ export function App(): React.ReactElement {
     const wasRunning = scene.isRunning;
     scene.stop();
     setStatus('measuring');
-    const measured = await probeCapability(scene, { force: true });
+    measuringRef.current = true;
+    const measured = await probeCapability(scene, { force: true }).finally(() => { measuringRef.current = false; });
     setCapability(measured);
     // No need to touch the selection: if `auto` is on, the plan effect will
     // recompute it from this new measurement; if it is off, the user chose
@@ -850,6 +889,8 @@ export function App(): React.ReactElement {
             >
               <TimingTower snapshot={snapshot} t={t} />
               <AudioPanel settings={audioSettings} onChange={changeAudio} t={t} />
+              <GraphicsPanel choice={liveChoice} active={livePresetId} supported={capability?.postFX ?? true}
+                onChange={chooseGraphics} lang={lang} t={t} />
             </div>
           )}
 

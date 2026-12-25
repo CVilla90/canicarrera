@@ -87,7 +87,10 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
       drift: palette.motes === 'snow' ? new Vector3(.6, -1.5, .2) : palette.motes === 'sand' ? new Vector3(6.5, -.4, 1.2) :
         palette.motes === 'ash' ? new Vector3(1.7, -.65, .5) : new Vector3(.3, .55, .2) };
   }
-  return { group, motes, water: layout.water, lavaLake:layout.lavaLake, lavaPonds:layout.lavaPonds, updateWater:water?.update, setPiece: null,
+  const coverSite = palette.kind === 'surface' ? { course, groundAt: terrain.meshHeightAt, exclusions: [...layout.attribution.propExclusions,
+    ...(layout.water ? [layout.water.bankExclusion] : []), ...(layout.lavaLake ? [layout.lavaLake, ...layout.lavaPonds].map(p => p.propExclusion) : []),
+    ...(layout.volcanoes?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? [])] } : undefined;
+  return { group, motes, coverSite, water: layout.water, lavaLake:layout.lavaLake, lavaPonds:layout.lavaPonds, updateWater:water?.update, setPiece: null,
     attribution: layout.attribution,
     characterReservations:[...layout.attribution.propExclusions,
       ...(layout.lavaLake?[layout.lavaLake,...layout.lavaPonds].map(p=>p.propExclusion):[]),

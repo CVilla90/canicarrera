@@ -4,6 +4,15 @@
 
 **Next milestone: beta .3 — feature work complete; device acceptance pending.**
 
+**Three graphics tiers (2026-12-25, local branch `feature/graphics-tiers`):**
+Low, Mid and High replace the old four presets, and the live race has its own
+Auto/Low/Mid/High control, separate from the export's. Low is made for phones.
+Mid adds sun shadows, glow, fuller scenery and moving water. High adds
+photo-scanned surfaces (`client/public/textures/CREDITS.md`, all CC0), dense
+instanced ground cover, soft shadows over the whole course, contact shading,
+light shafts, lens blur and glass marbles that reflect the map. Race physics,
+outcomes and old links are unchanged.
+
 **Local graphics pass (2026-10-24):** The twelve reference Rolling Rivals now
 provide a seeded eight-racer cast with their own emblems, colors and rolling
 markings. Track and terrain materials, reflections and surface-world skies have

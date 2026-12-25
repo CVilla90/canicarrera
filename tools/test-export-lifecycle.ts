@@ -61,12 +61,12 @@ export async function testExportLifecycle(check:(name:string,ok:boolean,detail?:
       assert.ok(instances.every(e=>e.state==='closed'));
     });
     for(const failure of ['begin','resize','restart','abort']) await test(`export ${failure} failure restores preview state`,async()=>{
-      const state={running:true,exporting:false,width:640,height:360,ratio:2};let injected=false;
+      const state={running:true,exporting:false,width:640,height:360,ratio:2};let injected=false,ready=false;
       const inject=(phase:string)=>{if(!injected&&phase===failure){injected=true;throw Error(`injected ${failure}`);}};
       const scene={
         renderer:{domElement:{clientWidth:640,clientHeight:360},getPixelRatio:()=>state.ratio},
         get isRunning(){return state.running;},stop(){state.running=false;},start(){state.running=true;},
-        setRenderPreset(){},beginExportRender(){state.exporting=true;inject('begin');},endExportRender(){state.exporting=false;},
+        setRenderPreset(){},async assetsReady(){await Promise.resolve();ready=true;},beginExportRender(){assert.ok(ready,'export starts only after its surfaces have loaded');state.exporting=true;inject('begin');},endExportRender(){state.exporting=false;},
         setPixelRatio(ratio:number){state.ratio=ratio;},setSize(width:number,height:number){state.width=width;state.height=height;inject('resize');},
         restart(){inject('restart');},
       } as unknown as RaceScene;

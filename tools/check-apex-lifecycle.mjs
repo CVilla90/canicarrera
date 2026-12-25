@@ -29,7 +29,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     await click('^exportar mp4$|^export mp4$');
     if(await evaluate(page,`[...document.querySelectorAll('button')].some(b=>/opciones avanzadas|advanced options/i.test(b.textContent)&&b.getAttribute('aria-expanded')==='false')`))await click('opciones avanzadas|advanced options');
     const presets={};
-    for(const [id,label] of [['ligero','^(ligero|light)'],['alto','^(alto|high)'],['ultra','^ultra'],['estandar','^(estándar|standard)']]) {
+    for(const [id,label] of [['ligero','^(bajo|low)'],['alto','^(alto|high)'],['estandar','^(medio|mid)']]) {
       await click(label);presets[id]=await evaluate(page,'window.__canicarrera.renderPreset');assert.equal(presets[id].id,id);
     }
     await click('^cerrar$|^close$');

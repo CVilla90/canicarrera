@@ -9,13 +9,7 @@
  * in the wild is broken and the export feature is a lie.
  */
 import { generateSpec } from '../shared/generator.ts';
-import { testApex } from './test-apex.ts';
-import { testRailway } from './test-railway.ts';
-import { testWaterfallCamera } from './test-waterfall-camera.ts';
-import { testTrackGraph } from './test-track-graph.ts';
-import { testGraphSim } from './test-graph-sim.ts';
-import { testTunnelMountain } from './test-tunnel-mountain.ts';
-import { testExportLifecycle } from './test-export-lifecycle.ts';
+import { SUITES } from './test-suites.ts';
 import { LEGACY_ARCHETYPE_NAMES as ARCHETYPE_NAMES } from '../shared/spec.ts';
 import { PALETTES, PALETTE_NAMES } from '../shared/palette.ts';
 import { RaceSim, simulate, COUNTDOWN, OUTRO } from '../shared/sim.ts';
@@ -47,6 +41,7 @@ import { PRESETS, presetById, drawCost } from '../client/render/presets.ts';
 // DOM-free on purpose, so the memory budget that keeps a phone alive is checked
 // here rather than only ever on a device we do not own.
 import {
+  affordableSamples,
   affordableSupersample,
   canAffordPostFX,
   deviceProfile,
@@ -1219,14 +1214,20 @@ section('Render presets and cost model');
   check(
     'preset draw cost rises with visual level',
     drawCost(presetById('ligero')) < drawCost(presetById('estandar')) &&
-      drawCost(presetById('estandar')) < drawCost(presetById('alto')) &&
-      drawCost(presetById('alto')) < drawCost(presetById('ultra')),
+      drawCost(presetById('estandar')) < drawCost(presetById('alto')),
   );
+  check('the three tiers are Low, Mid and High, and the retired Ultra opens High',
+    PRESETS.map((preset) => preset.label.en).join() === 'Low,Mid,High' && presetById('ultra').id === 'alto');
+  // The scene is drawn into our own buffer whenever bloom is on, and the
+  // canvas's antialiasing does not reach it: such a tier must ask for its own.
+  check('every tier with a post pipeline smooths its own edges',
+    PRESETS.every((preset) => !preset.bloom || preset.msaa > 0));
 
   // The reason the model splits draw from encode. Four sub-frames cost four
   // draws but still exactly one encode, so the total must land well below 4x.
-  const oneSample = frameSeconds(machine, 1, drawCost(presetById('alto')))!;
-  const fourSample = frameSeconds(machine, 1, drawCost(presetById('ultra')))!;
+  const high = presetById('alto');
+  const oneSample = frameSeconds(machine, 1, drawCost({ ...high, supersample: 1, motionBlur: 2 }))!;
+  const fourSample = frameSeconds(machine, 1, drawCost({ ...high, supersample: 1, motionBlur: 4 }))!;
   check(
     'motion blur multiplies the draw, not the encode',
     fourSample < oneSample * 2 && fourSample > oneSample,
@@ -1342,14 +1343,15 @@ section('Render presets and cost model');
   const measured: PlanCapability = {
     supported: allQualities,
     postFX: true,
-    benchmark: { ...machine, presetCost: { ligero: 0.9, estandar: 1, alto: 1.77, ultra: 3.21 } },
+    benchmark: { ...machine, presetCost: { ligero: 0.9, estandar: 1, alto: 3.21 } },
   };
-  const modelledUltra = planSeconds(fastMachine, { qualityId: '1080p60', presetId: 'ultra' }, 60)!;
-  const measuredUltra = planSeconds(measured, { qualityId: '1080p60', presetId: 'ultra' }, 60)!;
+  const modelledHigh = planSeconds(fastMachine, { qualityId: '1080p60', presetId: 'alto' }, 60)!;
+  const measuredHigh = planSeconds(measured, { qualityId: '1080p60', presetId: 'alto' }, 60)!;
   check(
     'a measured preset cost overrides the static model',
-    measuredUltra < modelledUltra / 4,
-    `${measuredUltra.toFixed(1)} s measured vs ${modelledUltra.toFixed(1)} s modelled`,
+    // Exactly what the measured cost predicts for 3600 frames, not merely less.
+    measuredHigh < modelledHigh && Math.abs(measuredHigh - 3600 * frameSeconds(machine, 1, 3.21)!) < 1e-6,
+    `${measuredHigh.toFixed(1)} s measured vs ${modelledHigh.toFixed(1)} s modelled`,
   );
 
   const partial: PlanCapability = {
@@ -1359,15 +1361,15 @@ section('Render presets and cost model');
   };
   check(
     'a preset missing from the measurement falls back to the model',
-    planSeconds(partial, { qualityId: '1080p60', presetId: 'ultra' }, 60) === modelledUltra,
+    planSeconds(partial, { qualityId: '1080p60', presetId: 'alto' }, 60) === modelledHigh,
   );
   check(
     'a zero or negative measurement is ignored rather than trusted',
     planSeconds(
-      { ...partial, benchmark: { ...machine, presetCost: { ultra: 0 } } },
-      { qualityId: '1080p60', presetId: 'ultra' },
+      { ...partial, benchmark: { ...machine, presetCost: { alto: 0 } } },
+      { qualityId: '1080p60', presetId: 'alto' },
       60,
-    ) === modelledUltra,
+    ) === modelledHigh,
   );
 
   // 120 fps exists but must never be planned automatically: YouTube caps
@@ -1376,9 +1378,9 @@ section('Render presets and cost model');
     QUALITIES.some((q) => q.id === '1080p120') &&
       !LADDER.some((rung) => rung.qualityId === '1080p120'));
 
-  const reference = planSeconds(fastMachine, { qualityId: '1080p60', presetId: 'ultra' }, 60)!;
+  const reference = planSeconds(fastMachine, { qualityId: '1080p60', presetId: 'alto' }, 60)!;
   console.log(
-    `       1080p60 Ultra on a ${machine.pipelineFps} fps machine = ${reference.toFixed(1)} s for a 60 s race`,
+    `       1080p60 High on a ${machine.pipelineFps} fps machine = ${reference.toFixed(1)} s for a 60 s race`,
   );
 }
 
@@ -1657,6 +1659,13 @@ section('Device memory budget');
     'the clamp never drops below 1, however small the budget',
     affordableSupersample(3840, 2160, 2, 1) === 1,
   );
+  check('edge samples step down instead of overrunning a phone',
+    affordableSamples(1280, 720, 1, 4, 96 * MB) >= 2 && affordableSamples(1920, 1080, 1, 4, 96 * MB) < 4 &&
+      postFXBytes(1920, 1080, 1, { samples: affordableSamples(1920, 1080, 1, 4, 96 * MB) }) <= 96 * MB);
+  check('double-size drawing replaces edge samples', affordableSamples(1920, 1080, 2, 4, 768 * MB) === 0);
+  check('High at 4K fits a desktop once it steps down to native size',
+    postFXBytes(3840, 2160, affordableSupersample(3840, 2160, 2, 768 * MB, { screenEffects: true }),
+      { screenEffects: true, samples: affordableSamples(3840, 2160, 1, 4, 768 * MB, true) }) <= 768 * MB);
   check('a phone can still run the post pipeline at 1x', canAffordPostFX(1920, 1080, 96 * MB));
   console.log(
     `       1080p: 1x ${(postFXBytes(1920, 1080, 1) / MB).toFixed(0)} MB, ` +
@@ -1665,30 +1674,8 @@ section('Device memory budget');
   );
 }
 
-testApex(check);
-testRailway(check);
-const { testLogMagma } = await import('./test-log-magma.ts');
-const { testMagmaMascots } = await import('./test-magma-mascots.ts');
-testMagmaMascots(check);
-testLogMagma(check);
-testWaterfallCamera(check);
-testTrackGraph(check);
-testGraphSim(check);
-const { testGraphPresentation } = await import('./test-graph-presentation.ts');
-testGraphPresentation(check);
-const { testGraphObservation } = await import('./test-graph-observation.ts');
-testGraphObservation(check);
-const { testGraphIntegration } = await import('./test-graph-integration.ts');
-testGraphIntegration(check);
-const { testSpace } = await import('./test-space.ts');
-testSpace(check);
-const { testPublicGraph } = await import('./test-public-graph.ts');
-testPublicGraph(check);
-testTunnelMountain(check);
-const { testPresentation } = await import('./test-presentation.ts');
-testPresentation(check);
-const { testJungle } = await import('./test-jungle.ts');
-testJungle(check);
-await testExportLifecycle(check);
+// The module suites are independent of everything above. `--core` stops here so
+// `run-test-part.ts` can run them side by side; `npm test` still runs it all.
+if (!process.argv.includes('--core')) for (const suite of SUITES) await suite.run(check);
 console.log(`\n${failures === 0 ? 'PASS' : 'FAIL'} — ${checks - failures}/${checks} checks\n`);
 process.exit(failures === 0 ? 1 * 0 : 1);

@@ -19,7 +19,7 @@
  * motion blur multiply the DRAW and leave the encode alone, because the encoder
  * still receives exactly one frame per output frame however many sub-frames
  * were averaged to make it. Charging preset cost to the whole pipeline would
- * over-estimate Ultra badly on machines with slow software encoders.
+ * over-estimate High badly on machines with slow software encoders.
  */
 import type { RaceScene } from '../scene/RaceScene.ts';
 import { WebCodecsEncoder, hasWebCodecs, pickCodec } from './encoder.ts';
@@ -46,6 +46,8 @@ export interface Benchmark {
   pipelineFps: number;
   /** Measured draw cost per preset id, relative to the baseline preset. */
   presetCost?: Record<string, number>;
+  /** Milliseconds per live frame at 1920x1080, by tier. */
+  liveMs?: Record<string, number>;
   measuredAt: number;
 }
 
@@ -56,7 +58,7 @@ export interface Capability {
   hardwareAccelerated: boolean;
   /** Quality ids the browser confirmed it can configure. */
   supported: string[];
-  /** Can this GPU render into a half-float target? Gates every preset above Ligero. */
+  /** Can this GPU render into a half-float target? Gates every preset above Low. */
   postFX: boolean;
   benchmark: Benchmark | null;
   /** Spanish, shown to the user when it matters. */
@@ -70,7 +72,7 @@ export interface Capability {
 //     to 1080p. The numbers mean the same thing but are no longer produced the
 //     same way, so old entries are discarded rather than reinterpreted.
 // v5: patterned marbles/GP venue. Cache the measured scene class, not every world.
-const CACHE_KEY = 'canicarrera.capability.v5';
+const CACHE_KEY = 'canicarrera.capability.v6';
 
 /**
  * Seconds this machine needs to export `frames` frames at `quality` + `preset`.
@@ -104,7 +106,7 @@ function tierFor(webCodecs: boolean, hardware: boolean, pipelineFps: number): Ti
  * Always measured at the BASELINE preset, whatever the user currently has
  * selected. The cost model extrapolates from there, so changing a setting never
  * silently invalidates the number on the button — and a single measurement
- * taken while Ultra happened to be selected cannot make every other row look
+ * taken while High happened to be selected cannot make every other row look
  * four times slower than it is.
  *
  * Deliberately destructive to the scene's sim state — it restarts the race
@@ -144,15 +146,11 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
     scene.setPixelRatio(1);
     scene.setSize(reference.width, reference.height, false);
     scene.restart();
+    await scene.warmUp();
 
-    // Warm-up: the first frames pay for shader compilation and buffer upload,
-    // and counting those would make every machine look slower than it is.
-    for (let i = 0; i < 6; i++) scene.renderFrameAt(i / 30, 1 / 30);
-
-    const rasterFrames = 12;
-    const rasterStart = performance.now();
-    for (let i = 0; i < rasterFrames; i++) scene.renderFrameAt((6 + i) / 30, 1 / 30);
-    const rasterMeasured = rasterFrames / ((performance.now() - rasterStart) / 1000);
+    const rasterMs = drawMs(scene);
+    if (rasterMs === null) return null;
+    const rasterMeasured = 1000 / rasterMs;
     // Normalised to 1080p, which is the unit `cost.ts` works in. Measuring at
     // 720p produces a HIGHER frame rate for the same machine, so scaling by the
     // reference's pixel factor (0.44 at 720p) converts it back. Getting this
@@ -164,7 +162,7 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
     encoder = activeEncoder;
     let frameIndex = 0;
     const pump = async (keyFrame: boolean): Promise<void> => {
-      scene.renderFrameAt((18 + frameIndex) / 30, 1 / 30);
+      scene.renderFrameAt((20 + frameIndex) / 30, 1 / 30);
       const frame = new VideoFrame(canvas, {
         timestamp: Math.round((frameIndex * 1_000_000) / 30),
         duration: Math.round(1_000_000 / 30),
@@ -197,17 +195,17 @@ async function benchmarkScene(scene: RaceScene): Promise<Benchmark | null> {
 
     // Per-preset draw cost, measured rather than modelled. Done last so a
     // failure here cannot cost us the two numbers that matter most.
-    let presetCost: Record<string, number> | undefined;
+    let presetCost: Record<string, number> | undefined, liveMs: Record<string, number> | undefined;
     try {
       // Against the RAW measurement, not the normalised one. These are ratios
       // between presets timed at the same resolution, so normalising the
       // denominator alone would scale every preset's cost by 2.25 on a phone.
-      presetCost = benchmarkPresets(scene, 1000 / rasterMeasured);
+      ({ presetCost, liveMs } = await benchmarkPresets(scene, 1000 / rasterMeasured, referenceScale));
     } catch {
-      presetCost = undefined;
+      presetCost = liveMs = undefined;
     }
 
-    return { rasterFps, pipelineFps, presetCost, measuredAt: Date.now() };
+    return { rasterFps, pipelineFps, presetCost, liveMs, measuredAt: Date.now() };
   } catch {
     return null;
   } finally {
@@ -224,47 +222,79 @@ const nextTick = (): Promise<void> => new Promise((resolve) => setTimeout(resolv
 
 /** Stop timing a preset once it has cost this long; slow machines must not stall. */
 const PRESET_PROBE_BUDGET_MS = 60;
-const PRESET_PROBE_MAX_FRAMES = 8;
+const PRESET_PROBE_FRAMES = 6;
+/** High costs two to three times Mid, so a slower Mid than this rules it out. */
+const HIGH_WORTH_TRYING_MS = 12;
 
 /**
- * Times each preset's DRAW on this machine, relative to the baseline.
+ * Milliseconds this scene takes to draw one frame, as it is set up now.
+ *
+ * Uploads and the first use of each shader would libel the machine, and a laptop
+ * GPU needs a moment of work before it leaves its idle speed, so some frames are
+ * thrown away first. Of two batches the quicker counts: interruptions only ever
+ * add time. The GPU is waited for once per batch, not per frame, which lets it
+ * overlap work the way it does in a race.
+ */
+function drawMs(scene: RaceScene): number | null {
+  for (let i = 0; i < 6; i++) scene.renderFrameAt(i / 60, 1 / 60);
+  scene.waitForGpu();
+  let best = Infinity, next = 6;
+  for (let batch = 0; batch < 2; batch++) {
+    const start = performance.now();
+    let frames = 0;
+    while (frames < PRESET_PROBE_FRAMES && (!frames || performance.now() - start < PRESET_PROBE_BUDGET_MS)) {
+      scene.renderFrameAt(next++ / 60, 1 / 60);
+      frames++;
+    }
+    scene.waitForGpu();
+    best = Math.min(best, (performance.now() - start) / frames);
+  }
+  return best > 0 ? best : null;
+}
+
+/** High waits this long for its textures before being timed without them. */
+const ASSET_WAIT_MS = 2500;
+
+/**
+ * Times each preset on this machine twice: as an export draws it, relative to
+ * the baseline, and as the live race draws it, in milliseconds.
  *
  * This replaces a static model that was wrong by 6x on real hardware — see
  * `resolveDrawCost` for the measurements. The whole thing is bounded: each
- * preset renders at most 8 frames and bails after 60 ms, so the worst case is
- * roughly a quarter of a second on a machine slow enough to need the accuracy.
+ * timing is two batches of at most 6 frames that stop early after 60 ms.
  *
  * Draw only, no encoder. The encoder's share is already known from
  * `pipelineFps`, and it does not vary with preset — however many sub-frames get
  * averaged, exactly one frame per output frame reaches the encoder.
+ *
+ * A phone, or a computer that already struggles with Mid, is not asked about High.
+ * Finding out would download its textures and build its scenery, which is exactly
+ * what a phone on mobile data should not do; left unmeasured, the planner assumes
+ * it is expensive.
  */
-function benchmarkPresets(scene: RaceScene, baselineMsPerFrame: number): Record<string, number> {
-  const costs: Record<string, number> = {};
-  if (!(baselineMsPerFrame > 0)) return costs;
+async function benchmarkPresets(scene: RaceScene, baselineMsPerFrame: number, referenceScale: number): Promise<{
+  presetCost: Record<string, number>; liveMs: Record<string, number>;
+}> {
+  const presetCost: Record<string, number> = {}, liveMs: Record<string, number> = {};
+  if (!(baselineMsPerFrame > 0)) return { presetCost, liveMs };
 
   for (const preset of PRESETS) {
     if (needsPostFX(preset, true) && !scene.supportsPostFX) continue;
-    scene.setRenderPreset(preset);
-    scene.beginExportRender(preset.motionBlur);
-    scene.restart();
-
-    // Warm-up: a preset switch rebuilds materials and may compile new programs,
-    // and charging that to the first timed frame would libel the preset.
-    for (let i = 0; i < 3; i++) scene.renderFrameAt(i / 60, 1 / 60);
-
-    const start = performance.now();
-    let frames = 0;
-    while (frames < PRESET_PROBE_MAX_FRAMES) {
-      scene.renderFrameAt((3 + frames) / 60, 1 / 60);
-      frames++;
-      if (performance.now() - start > PRESET_PROBE_BUDGET_MS) break;
-    }
-    const elapsed = performance.now() - start;
+    // Not worth a download and a wait where the answer is already known to be no.
+    if (preset.surfaceTextures && (deviceProfile().constrained || !(liveMs.estandar < HIGH_WORTH_TRYING_MS))) continue;
     scene.endExportRender();
-
-    if (frames > 0 && elapsed > 0) costs[preset.id] = elapsed / frames / baselineMsPerFrame;
+    scene.setRenderPreset(preset);
+    await Promise.race([scene.assetsReady(), new Promise((resolve) => setTimeout(resolve, ASSET_WAIT_MS))]);
+    scene.restart();
+    const live = drawMs(scene);
+    if (live !== null) liveMs[preset.id] = live / referenceScale;
+    const richer = preset.supersample > 1 || preset.motionBlur > 1;
+    if (richer) scene.beginExportRender(preset.motionBlur);
+    const offline = richer ? drawMs(scene) : live;
+    scene.endExportRender();
+    if (offline !== null) presetCost[preset.id] = offline / baselineMsPerFrame;
   }
-  return costs;
+  return { presetCost, liveMs };
 }
 
 export interface ProbeOptions {
@@ -314,7 +344,7 @@ export async function probeCapability(
 
   let note: string | null = null;
   if (!postFX) {
-    note = 'Tu GPU no admite los efectos avanzados, así que solo está disponible la calidad Ligero. El video se exporta igual.';
+    note = 'Tu GPU no admite los efectos avanzados, así que solo está disponible la calidad Baja. El video se exporta igual.';
   } else if (tier === 'C') {
     note = 'Tu equipo puede exportar, pero despacio. Prueba 720p30 primero.';
   } else if (!hardware) {

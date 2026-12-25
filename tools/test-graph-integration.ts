@@ -49,7 +49,7 @@ export function testGraphIntegration(check: (label: string, ok: boolean, detail?
     const graph = buildTrackGraph(specs[2].track), matrix = new Matrix4(), p = new Vector3();
     for (const name of PALETTE_NAMES) {
       const world = buildGraphWorld(graph, PALETTES[name], specs[2].seed, 'estandar');
-      for (const preset of ['ligero', 'alto', 'ultra', 'estandar']) world.setPreset!(preset);
+      for (const preset of ['ligero', 'alto', 'estandar']) world.setPreset!(preset);
       for (const time of [0, 16.125, 30, 2, 16.125]) { world.updateForest?.(time); world.updateVolcanoes?.(time); world.updateWater?.(time); }
       world.group.traverse(object => {
         if (object instanceof Mesh || object instanceof Points) {

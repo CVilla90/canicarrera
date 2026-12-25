@@ -139,6 +139,8 @@ export const STRINGS = {
     'export.renderingAudio': 'Componiendo la música',
     'export.silent': 'sin sonido',
 
+    'graphics.label': 'Gráficos',
+    'graphics.auto': 'Auto',
     'audio.label': 'Sonido',
     'audio.on': 'Activar el sonido',
     'audio.off': 'Silenciar',
@@ -299,6 +301,8 @@ export const STRINGS = {
     'export.renderingAudio': 'Composing the music',
     'export.silent': 'silent',
 
+    'graphics.label': 'Graphics',
+    'graphics.auto': 'Auto',
     'audio.label': 'Sound',
     'audio.on': 'Turn sound on',
     'audio.off': 'Mute',

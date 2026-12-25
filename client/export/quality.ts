@@ -45,7 +45,7 @@ const make = (id: string, label: string, width: number, height: number, fps: num
  * 30 vs 60 is the choice that actually matters, and it interacts with motion
  * blur: at 30 fps a marble crossing frame strobes without blur, which is
  * exactly why the higher presets accumulate sub-frames. 60 fps needs less blur
- * to read smoothly, so 60+Estándar often looks better than 30+Ultra and costs
+ * to read smoothly, so 60+Mid often looks better than 30+High and costs
  * about the same.
  */
 export const QUALITIES: Quality[] = [

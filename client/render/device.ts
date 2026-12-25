@@ -77,7 +77,7 @@ const DESKTOP: DeviceProfile = {
   // 768 MiB, chosen against the real numbers rather than picked as a round
   // one: 4K at 2x supersampling needs 664 MiB, and this guard exists to stop a
   // PHONE reloading, not to quietly downgrade a workstation that asked for
-  // Ultra. At 512 MiB the top rung of the ladder would have been clamped on
+  // High. At 512 MiB the top rung of the ladder would have been clamped on
   // every desktop without anyone being told.
   postFXBudget: 768 * 1024 * 1024,
   maxPixelRatio: 2,
@@ -142,11 +142,25 @@ function detect(): DeviceProfile {
   return MOBILE;
 }
 
+/** What a preset asks of the scene buffer beyond the plain bloom pipeline. */
+export interface PostFXLoad {
+  /** Edge samples. Each one stores its own colour and depth. */
+  samples?: number;
+  /** Depth-driven effects: a readable depth buffer, two lit buffers and a half-size pair. */
+  screenEffects?: boolean;
+}
+
+/** Depth is 24 bits in a 32-bit cell. */
+const DEPTH_BPP = 4;
+
 /** Bytes `PostFX` needs at this output size and supersample factor. */
-export function postFXBytes(width: number, height: number, supersample: number): number {
+export function postFXBytes(width: number, height: number, supersample: number, load: PostFXLoad = {}): number {
   const pixels = width * supersample * height * supersample;
   // Two full-size targets (scene + accumulator) plus the bloom chain.
-  return pixels * HALF_FLOAT_BPP * (2 + BLOOM_OVERHEAD);
+  let perPixel = HALF_FLOAT_BPP * (2 + BLOOM_OVERHEAD);
+  perPixel += (load.samples ?? 0) * (HALF_FLOAT_BPP + DEPTH_BPP);
+  if (load.screenEffects) perPixel += DEPTH_BPP + HALF_FLOAT_BPP * 2.5;
+  return pixels * perPixel;
 }
 
 /**
@@ -162,10 +176,29 @@ export function affordableSupersample(
   height: number,
   wanted: number,
   budget: number = deviceProfile().postFXBudget,
+  load: PostFXLoad = {},
 ): number {
   let factor = Math.max(1, Math.floor(wanted));
-  while (factor > 1 && postFXBytes(width, height, factor) > budget) factor--;
+  while (factor > 1 && postFXBytes(width, height, factor, load) > budget) factor--;
   return factor;
+}
+
+/** Edge samples that still fit once the rest of the pipeline is paid for. */
+export function affordableSamples(
+  width: number,
+  height: number,
+  supersample: number,
+  wanted: number,
+  budget: number = deviceProfile().postFXBudget,
+  screenEffects = false,
+): number {
+  // Drawing at double size already smooths every edge, better than samples do.
+  if (supersample > 1) return 0;
+  let samples = wanted;
+  while (samples > 0 && postFXBytes(width, height, supersample, { samples, screenEffects }) > budget) {
+    samples = samples > 2 ? 2 : 0;
+  }
+  return samples;
 }
 
 /**

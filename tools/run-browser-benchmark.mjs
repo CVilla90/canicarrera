@@ -34,6 +34,7 @@ const args = new Map(
 
 const mode = args.get('mode') ?? 'native';
 const quality = args.get('quality') ?? '1080p30';
+const preset = args.get('preset') ?? 'estandar';
 const seed = args.get('seed') ?? 'B1BENCH1';
 const serverUrl = args.get('url') ?? 'http://127.0.0.1:5000/';
 const probeOnly = args.get('probe-only') === 'true';
@@ -51,6 +52,7 @@ async function main() {
   if (!/^1080p(?:30|60)$/.test(quality) && !probeOnly) {
     throw new Error(`Full B1 runs accept 1080p30 or 1080p60, not ${quality}.`);
   }
+  if (!['ligero', 'estandar', 'alto'].includes(preset)) throw new Error(`Unknown preset ${preset}; use ligero, estandar, or alto.`);
   if (!(cpuThrottle >= 1)) throw new Error('cpu-throttle must be at least 1.');
   if (!['dnb', 'kids', 'rock', 'arcade', 'electronic', 'orchestral', 'latin'].includes(genre)) {
     throw new Error(
@@ -382,7 +384,7 @@ async function runUiExport(cdp, options) {
       (item.textContent || '').trim().startsWith(${JSON.stringify(options.quality)})
     );
     const presetButton = buttons.find((item) =>
-      /^(estándar|standard)/i.test((item.textContent || '').trim())
+      new RegExp(${JSON.stringify({ ligero: '^(bajo|low)', estandar: '^(medio|mid)', alto: '^(alto|high)' }[preset])}, 'i').test((item.textContent || '').trim())
     );
     qualityButton?.click();
     presetButton?.click();
@@ -394,7 +396,7 @@ async function runUiExport(cdp, options) {
   })()`);
   if (!selected.quality || !selected.preset) {
     throw new Error(
-      `Could not select ${options.quality} / Standard from the real export panel: ${JSON.stringify(selected)}`,
+      `Could not select ${options.quality} / ${preset} from the real export panel: ${JSON.stringify(selected)}`,
     );
   }
   await delay(200);

@@ -103,6 +103,30 @@ export function writeRoadShadow(track:Track,s:number,lateral:number,positions:Fl
   }
 }
 
+/** Channel shadow patch: rows along the course by columns around the bowl. */
+const CHANNEL_ROWS=4,CHANNEL_COLUMNS=6;
+export const CHANNEL_SHADOW_VERTICES=CHANNEL_ROWS*CHANNEL_COLUMNS*6;
+/** Lift that clears a bowl drawn with flat facets, in metres. */
+const CHANNEL_SHADOW_LIFT=.02;
+
+/** The same footprint for bowls, bent to the bowl so its edges never dig in. */
+export function writeChannelShadow(track:Track,s:number,theta:number,positions:Float32Array,uvs:Float32Array,vertexOffset=0):void {
+  const radius=track.tubeRadius-CHANNEL_SHADOW_LIFT,half=ROAD_SHADOW_SIZE/2;
+  let output=vertexOffset;
+  const corner=(row:number,column:number):void=>{
+    const u=column/CHANNEL_COLUMNS,v=row/CHANNEL_ROWS,frame=track.table.frameAt(clamp(s+(v*2-1)*half,0,track.total));
+    const angle=theta+(u*2-1)*half/radius,down=Math.cos(angle)*radius,side=Math.sin(angle)*radius;
+    positions[output*3]=frame.p.x+frame.d.x*down+frame.side.x*side;
+    positions[output*3+1]=frame.p.y+frame.d.y*down+frame.side.y*side;
+    positions[output*3+2]=frame.p.z+frame.d.z*down+frame.side.z*side;
+    uvs[output*2]=u;uvs[output*2+1]=v;output++;
+  };
+  for(let row=0;row<CHANNEL_ROWS;row++)for(let column=0;column<CHANNEL_COLUMNS;column++) {
+    corner(row,column);corner(row+1,column);corner(row,column+1);
+    corner(row,column+1);corner(row+1,column);corner(row+1,column+1);
+  }
+}
+
 /** Closest point on a triangle: plane interior, otherwise its three edges. */
 function closestOnTriangle(p:Vec3,a:Vec3,b:Vec3,c:Vec3,normal:Vec3):Vec3 {
   const ab=b.clone().sub(a),ac=c.clone().sub(a),ap=p.clone().sub(a);

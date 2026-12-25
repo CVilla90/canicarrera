@@ -1,10 +1,12 @@
 /** Renderer for the serializable connected jungle water layout. */
 import {
-  BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, IcosahedronGeometry,
+  BoxGeometry, BufferAttribute, BufferGeometry, Group, IcosahedronGeometry,
   Mesh, MeshStandardMaterial, Quaternion, SphereGeometry, Vector3,
   Points, PointsMaterial,
 } from 'three';
 import { stream } from '@shared/rng.ts';
+import { PALETTES } from '@shared/palette.ts';
+import { waterMaterial, type WaterMaterial } from '../render/waterMaterial.ts';
 import type { GroundHeightAt, SceneryCourse, PropExclusionZone } from './WorldLayout.ts';
 import type { WaterFeatureLayout, WaterPoint } from './WaterFeatureLayout.ts';
 import { buildWaterBankLayout } from './WaterBankLayout.ts';
@@ -12,13 +14,15 @@ import { buildWaterBanks } from './WaterBanks.ts';
 
 export interface WaterWorldParts { group: Group; update: (time: number) => void;setPreset:(preset:string)=>void }
 
-function strip(points: readonly WaterPoint[], start: number, end: number, color: number): { mesh: Mesh; initial: Float32Array } {
-  const vertices: number[] = [], indices: number[] = [];
+function strip(points: readonly WaterPoint[], start: number, end: number, water: WaterMaterial): { mesh: Mesh; initial: Float32Array } {
+  const vertices: number[] = [], indices: number[] = [], uvs: number[] = [];
+  let downstream = 0;
   for (let segment = start; segment < end; segment++) {
     const a = points[segment], b = points[segment + 1];
     const dx = b.x - a.x, dz = b.z - a.z, length = Math.hypot(dx, dz) || 1;
     const nx = -dz / length, nz = dx / length;
     for (let step = 0; step <= 6; step++) {
+      uvs.push(0, downstream + length * step / 6, 1, downstream + length * step / 6);
       const t = step / 6, x = a.x + dx * t, z = a.z + dz * t;
       const y = a.y + (b.y - a.y) * t + .035, half = (a.width + (b.width - a.width) * t) * .5;
       vertices.push(x + nx * half, y, z + nz * half, x - nx * half, y, z - nz * half);
@@ -27,21 +31,23 @@ function strip(points: readonly WaterPoint[], start: number, end: number, color:
         indices.push(k - 2, k - 1, k, k - 1, k + 1, k);
       }
     }
+    downstream += length;
   }
   const geometry = new BufferGeometry(), initial = new Float32Array(vertices);
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(initial), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setIndex(indices); geometry.computeVertexNormals();
-  const mesh = new Mesh(geometry, new MeshStandardMaterial({ color, roughness: .3, metalness: .05,
-    emissive: new Color(color).multiplyScalar(.08), side: DoubleSide, flatShading: true }));
+  const mesh = new Mesh(geometry, water.material);
   return { mesh, initial };
 }
 
-function waterfall(points: readonly WaterPoint[], segment: number): { mesh: Mesh; initial: Float32Array } {
+function waterfall(points: readonly WaterPoint[], segment: number, water: WaterMaterial): { mesh: Mesh; initial: Float32Array } {
   const a = points[segment], b = points[segment + 1], dx = b.x - a.x, dz = b.z - a.z;
   const length = Math.hypot(dx, dz) || 1, nx = -dz / length, nz = dx / length;
-  const vertices: number[] = [], indices: number[] = [];
+  const vertices: number[] = [], indices: number[] = [], uvs: number[] = [], drop = Math.hypot(length, b.y - a.y);
   for (let ribbon = -1; ribbon <= 1; ribbon++) {
     for (let step = 0; step <= 12; step++) {
+      uvs.push(0, drop * step / 12 + ribbon * 7, 1, drop * step / 12 + ribbon * 7);
       const t = step / 12, bend = Math.sin(t * Math.PI * 2 + ribbon * 1.7) * .12;
       const x = a.x + dx * t + nx * (ribbon * 1.35 + bend);
       const z = a.z + dz * t + nz * (ribbon * 1.35 + bend);
@@ -53,19 +59,19 @@ function waterfall(points: readonly WaterPoint[], segment: number): { mesh: Mesh
   }
   const geometry = new BufferGeometry(), initial = new Float32Array(vertices);
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(initial), 3));
+  geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
   geometry.setIndex(indices); geometry.computeVertexNormals();
-  const mesh = new Mesh(geometry, new MeshStandardMaterial({ color: 0x68bbb6, roughness: .38,
-    transparent: true, opacity: .83, depthWrite: false, emissive: 0x0c2825, side: DoubleSide,
-    flatShading: true }));
+  const mesh = new Mesh(geometry, water.material);
   return { mesh, initial };
 }
 
 export function buildWaterWorld(layout: WaterFeatureLayout, groundAt: GroundHeightAt,options:{course?:SceneryCourse;preset?:string;reserved?:readonly PropExclusionZone[]}={}): WaterWorldParts {
   const group = new Group(); group.name = 'jungle-connected-water';
   const banks=buildWaterBanks(options.course?buildWaterBankLayout(options.course,layout,groundAt,options.reserved):[],options.preset??'estandar');group.add(banks.group);
-  const upper = strip(layout.river, 0, layout.waterfallSegment, 0x38a9a0);
-  const falling = waterfall(layout.river, layout.waterfallSegment);
-  const lower = strip(layout.river, layout.waterfallSegment + 1, layout.river.length - 1, 0x318d87);
+  const river = waterMaterial('river', PALETTES.jungla.background), sheet = waterMaterial('fall', PALETTES.jungla.background);
+  const upper = strip(layout.river, 0, layout.waterfallSegment, river);
+  const falling = waterfall(layout.river, layout.waterfallSegment, sheet);
+  const lower = strip(layout.river, layout.waterfallSegment + 1, layout.river.length - 1, river);
   upper.mesh.name = 'river-upper'; falling.mesh.name = 'waterfall'; lower.mesh.name = 'pool-outflow';
   group.add(upper.mesh, falling.mesh, lower.mesh);
   const foamMaterial = new MeshStandardMaterial({ color: 0xc8e9dc, roughness: .9, emissive: 0x193f3b });
@@ -129,7 +135,7 @@ export function buildWaterWorld(layout: WaterFeatureLayout, groundAt: GroundHeig
     }
   }
   const update = (time: number): void => {
-    banks.update(time);
+    banks.update(time); river.update(time); sheet.update(time);
     for (const part of [upper, falling, lower]) {
       const positions = part.mesh.geometry.attributes.position as BufferAttribute;
       for (let i = 0; i < positions.count; i++) {

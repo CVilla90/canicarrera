@@ -126,11 +126,32 @@ const at=(p:GPSample,lateral:number,lift:number)=>new Vector3(p.centre.x,p.centr
   .addScaledVector(new Vector3(p.up.x,p.up.y,p.up.z),lift);
 
 /** Exact height of the near-ground strip, also used by runoff and its barriers. */
-function vergePoint(layout:GrandPrixLayout,p:GPSample,lateral:number):Vector3 {
+export function vergePoint(layout:GrandPrixLayout,p:GPSample,lateral:number):Vector3 {
   const side=Math.sign(lateral),outerWidth=layout.circuit?7:4;
   const shoulder=at(p,side*2.4,-.065),outer=at(p,side*outerWidth,-.08);
   outer.y=grandPrixGroundHeight(layout.ground,outer.x,outer.z)+.014;
   return shoulder.lerp(outer,Math.max(0,Math.min(1,(Math.abs(lateral)-2.4)/(outerWidth-2.4))));
+}
+
+/** Hills out to the horizon. The graded earth used to stop on a visible straight edge. */
+function buildFarLand(kit:GrandPrixKit,layout:GrandPrixLayout,material:MeshStandardMaterial):void {
+  const g=layout.ground,edge:[number,number][]=[];
+  for(let i=0;i<g.columns-1;i++)edge.push([i,0]);
+  for(let j=0;j<g.rows-1;j++)edge.push([g.columns-1,j]);
+  for(let i=g.columns-1;i>0;i--)edge.push([i,g.rows-1]);
+  for(let j=g.rows-1;j>0;j--)edge.push([0,j]);
+  const cx=g.minX+(g.columns-1)*g.step/2,cz=g.minZ+(g.rows-1)*g.step/2,rings=[0,.04,.12,.25,.45,.75,1.2,1.9,3];
+  const positions:number[]=[],colors:number[]=[],indices:number[]=[],colour=new Color(),count=edge.length;
+  const base=edge.reduce((sum,[i,j])=>sum+g.heights[j*g.columns+i],0)/count;
+  rings.forEach((ring,k)=>edge.forEach(([i,j],n)=>{
+    const ex=g.minX+i*g.step,ez=g.minZ+j*g.step,x=ex+(ex-cx)*ring,z=ez+(ez-cz)*ring,t=Math.min(1,ring/.5);
+    const hills=(Math.sin(x*.013+1.3)*Math.cos(z*.011)+.5*Math.sin((x-z)*.021)+.75)*12;
+    positions.push(x,g.heights[j*g.columns+i]*(1-t)+(base+hills)*t,z);
+    colour.set(C.grass).multiplyScalar(.96+.03*Math.sin(x*.05));colors.push(colour.r,colour.g,colour.b);
+    if(k) {const m=(n+1)%count,a=(k-1)*count;indices.push(a+n,a+m,a+count+n,a+m,a+count+m,a+count+n);}
+  }));
+  const geometry=meshData(positions,indices,colors);
+  kit.mesh(geometry,material,'gp-graded-earth-far');
 }
 
 function buildGround(kit:GrandPrixKit,layout:GrandPrixLayout):void {
@@ -144,6 +165,7 @@ function buildGround(kit:GrandPrixKit,layout:GrandPrixLayout):void {
     if(i<g.columns-1&&j<g.rows-1) {const a=j*g.columns+i;indices.push(a,a+g.columns,a+1,a+1,a+g.columns,a+g.columns+1);}
   }
   const material=matte(0xffffff);material.vertexColors=true;
+  buildFarLand(kit,layout,material);
   kit.mesh(meshData(positions,indices,colors),material,'gp-graded-earth').receiveShadow=true;
   for(const side of [-1,1]) {
     const vertices:number[]=[],faces:number[]=[];

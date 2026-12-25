@@ -1,5 +1,64 @@
 # Current work checkpoint
 
+## 2026-12-25 — three graphics tiers, Low / Mid / High (step 1 of the Dark Forest work)
+
+User approved this order: (1) fix the rendering problems and build three tiers,
+then show before/after pictures; (2) Dark Forest: forest and temple; (3) cave and
+abandoned mine; (4) puppets, sounds, video export and phone size. Step 1 is done
+on the local branch `feature/graphics-tiers`. Nothing pushed or deployed.
+
+**Tiers** (`client/render/presets.ts`). Low: as light as before, plus shadows under
+the marbles in bowls. Mid: sun shadows near the race, computed grain and relief,
+fuller plants, moving water. High: cascaded shadows, photo surfaces (6.4 MB, CC0
+Poly Haven, loaded per race), dense ground cover, contact shading, light shafts,
+lens blur, glass marbles reflecting the map, four sub-pixel-shifted draws per
+exported frame instead of 4K supersampling. The old Ultra opens High.
+
+**Live and export are separate now.** `liveQuality.ts` picks the live tier from
+measured milliseconds, may draw Mid at 80% size, and goes down one tier if the
+real race stays under about 42 fps. `GraphicsPanel.tsx` offers Auto/Low/Mid/High and
+remembers it. The export panel still previews the export's tier while open.
+
+**Old problems fixed.** Sky, embers and smoke far too dark on Low (missing colour
+conversion); pale halo instead of a shadow under marbles; river frozen in split
+races; sky cut by the far plane on long courses; speed test timed queued work
+rather than drawing; 17 s first visit, now about 11 s (`RaceScene.warmUp()`).
+
+**New modules.** render: `SunShadows`, `ScreenEffects`, `worldLight`,
+`surfaceTextures`, `noiseTexture`, `leafAtlas`, `MarbleProbes`, `waterMaterial`,
+`liveQuality`, `subPixel`. scene: `SceneryModels`, `GroundCoverLayout`,
+`SceneryDetail`, `GrandPrixCover`. Physics, generators, RNG streams, camera plans and
+frozen outcomes are untouched: extra scenery is built after the camera plan.
+
+**Evidence.** Typecheck, **388/388 tests** and production build pass. Built-app
+checks pass: 30/60/120 Hz parity, seeks, restart and shutter in Low (390x844), Mid
+and High; two rounds of six maps in three tiers leave no GPU objects behind; a
+full 720p30 Low MP4 with sound (2996 frames) downloads and decodes. Pictures:
+`artifacts/acceptance/2026-12-25-graphics-tiers/`.
+
+**Unfinished: a full High 1080p60 MP4.** The computer stopped at about 12:33 while
+one was exporting and a second GPU test ran beside it. Windows recorded Kernel-Power
+41 with no stop code, so the cause is unproven; earlier sudden stops are on record
+for 27 November (no code) and 17 December (0x10E, video memory). Run GPU work one
+job at a time and watch temperature. Before the last savings High exported about 24
+frames per second in Jungle, so a 100 s race takes around 4 minutes.
+
+Median ms per live frame at 1920x1080:
+
+| | Jungle | Desert | Glacier | Magma | Grand Prix | Space |
+|---|---|---|---|---|---|---|
+| Low, Intel Iris Xe | 7.5 | 5.3 | 5.9 | 3.5 | 5.0 | 1.2 |
+| Mid, Intel Iris Xe | 18.3 | 18.2 | 11.9 | 11.2 | 13.0 | 5.6 |
+| Mid, RTX 3070 Ti | 2.6 | 3.2 | 1.7 | 1.3 | 1.3 | 2.5 |
+| High, RTX 3070 Ti | 6.1 | 2.8 | 2.4 | 2.4 | 2.8 | 1.0 |
+
+**Not verified:** a full High export, a physical phone, and a person watching full motion. **Known
+limits:** lava ponds keep straight edges; loading a race still spends about a second
+painting marble patterns.
+
+**Next safe step:** step 2. The Dark Forest needs a new generator version for the
+random pool; `PALETTE_NAMES` and `PUBLIC_WORLD_NAMES` are frozen for existing ones.
+
 ## 2026-10-24 — volcanic mascots, higher main lake and quiet living lava
 
 Latest user steering supersedes the previous all-basin finish cap: raise the

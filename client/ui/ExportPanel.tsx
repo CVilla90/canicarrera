@@ -19,7 +19,7 @@ export type ExportPhase = 'choose' | 'running' | 'done' | 'error';
  *     people never open a settings menu, so the closed state has to be a good
  *     answer on its own, not a prompt to go configure something.
  *   - **Every option stays selectable, with an honest ETA.** Never greyed out.
- *     The downside of picking 4K/Ultra on a weak laptop is a slow export and a
+ *     The downside of picking 4K/High on a weak laptop is a slow export and a
  *     warm device, not a broken one — that is the user's call to make. The one
  *     exception is a preset the GPU genuinely cannot render, which would produce
  *     a black video rather than a slow one.
@@ -162,7 +162,7 @@ export function ExportPanel({
           {showAdvanced && (
             <div className="mt-3 space-y-4">
               {/* The budget is the primary control: "how long will you wait" is a
-                  question a person can answer, unlike "1440p60 or 1080p60+Ultra". */}
+                  question a person can answer, unlike "1440p60 or 1080p60+High". */}
               <section>
                 <p className="u-label">{t('export.budget')}</p>
                 <div className="mt-1.5 flex gap-1.5">

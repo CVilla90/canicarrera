@@ -53,7 +53,8 @@ import type { Palette } from '@shared/palette.ts';
 import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
 import { buildPropLayout, type PropExclusionZone, type GroundHeightAt } from './WorldLayout.ts';
-import { buildTerrainHeightfield } from './TerrainLayout.ts';
+import { buildTerrainHeightfield, withTerrainHeight } from './TerrainLayout.ts';
+import type { CoverSite } from './GroundCoverLayout.ts';
 import { buildJungleLayout } from './JungleLayout.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
 import { buildWaterFeatureLayout, carvedWaterHeight, type WaterFeatureLayout } from './WaterFeatureLayout.ts';
@@ -93,6 +94,8 @@ export interface WorldParts {
   lavaPonds?: readonly LavaLake[];
   characterReservations?: readonly PropExclusionZone[];
   characterGroundAt?: GroundHeightAt;
+  /** Where Mid and High may grow ground cover. */
+  coverSite?: CoverSite;
   updateWater?: (time: number) => void;
   updateForest?: (time: number) => void;
   updateVolcanoes?: (time: number) => void;
@@ -936,6 +939,7 @@ export function buildWorld(
           }
           mesh.setMatrixAt(i, matrix.compose(pos, quat, scale));
         }
+        mesh.name = `scenery-${palette.props}`;
         // Rejection is allowed to leave fewer instances than the world's budget.
         // Uninitialised matrices must never render at the origin, on the grid.
         mesh.count = placements.length;
@@ -977,7 +981,11 @@ export function buildWorld(
     motes = { points, drift: moteDrift(palette), span, initial: array.slice() };
   }
 
-  return { group, motes, setPiece, attribution, setPreset, water, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
+  const coverSite: CoverSite = { course: track,
+    groundAt: water ? withTerrainHeight(surfaceTerrain, groundHeightAt).meshHeightAt : surfaceTerrain.meshHeightAt,
+    exclusions: [...(setPiece ? [setPiece.propExclusion] : []), ...(water ? [water.bankExclusion] : []), ...(railway?.propExclusions ?? []),
+      ...volcanoExclusions, ...attribution.propExclusions] };
+  return { group, motes, setPiece, attribution, setPreset, coverSite, water, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
     characterReservations,characterGroundAt:terrain?.meshHeightAt };
 }
 

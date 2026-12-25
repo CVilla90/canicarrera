@@ -38,6 +38,7 @@ import {
   Camera,
   ClampToEdgeWrapping,
   Color,
+  DepthTexture,
   HalfFloatType,
   LinearFilter,
   LinearSRGBColorSpace,
@@ -48,11 +49,18 @@ import {
   PlaneGeometry,
   Scene,
   ShaderMaterial,
+  UnsignedIntType,
   Vector2,
   WebGLRenderTarget,
+  type PerspectiveCamera,
   type Texture,
   type WebGLRenderer,
 } from 'three';
+
+import { ScreenEffects, type EffectsView } from './ScreenEffects.ts';
+
+/** Broadcast graphics live on their own layer so lens effects never touch text. */
+export const OVERLAY_LAYER = 1;
 
 const QUAD_VERTEX = /* glsl */ `
   varying vec2 vUv;
@@ -176,6 +184,7 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
   uniform sampler2D uBloomFar;
   uniform float uBloomStrength;
   uniform float uExposure;
+  uniform float uVignette;
 
   ${ACES_FRAGMENT}
 
@@ -185,12 +194,16 @@ const COMPOSITE_FRAGMENT = /* glsl */ `
       texture2D(uBloomNear, vUv).rgb * 0.6 +
       texture2D(uBloomFar, vUv).rgb * 0.4;
     color += bloom * uBloomStrength;
-    color = caniACESFilmic(color, uExposure);
-    gl_FragColor = vec4(caniLinearToSRGB(color), 1.0);
+    vec2 corner = vUv - 0.5;
+    color *= 1.0 - uVignette * smoothstep(0.12, 0.62, dot(corner, corner) * 1.35);
+    color = caniLinearToSRGB(caniACESFilmic(color, uExposure));
+    // Half a step of noise: dark skies otherwise show rings where 8 bits run out.
+    float grain = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+    gl_FragColor = vec4(color + (grain - 0.5) / 255.0, 1.0);
   }
 `;
 
-function makeTarget(width: number, height: number, depth: boolean): WebGLRenderTarget {
+function makeTarget(width: number, height: number, depth: boolean, samples = 0, readableDepth = false): WebGLRenderTarget {
   const target = new WebGLRenderTarget(Math.max(1, width), Math.max(1, height), {
     type: HalfFloatType,
     // Linear, not sRGB: this buffer holds radiance, and the encode happens once
@@ -203,7 +216,9 @@ function makeTarget(width: number, height: number, depth: boolean): WebGLRenderT
     wrapT: ClampToEdgeWrapping,
     depthBuffer: depth,
     stencilBuffer: false,
+    samples,
   });
+  if (readableDepth) target.depthTexture = new DepthTexture(target.width, target.height, UnsignedIntType);
   return target;
 }
 
@@ -213,6 +228,10 @@ export interface PostFXSettings {
   exposure: number;
   /** Linear supersample factor applied to the internal buffers. */
   supersample: number;
+  /** Edge samples in the scene buffer. The canvas's own antialiasing never reaches it. */
+  samples: number;
+  /** Contact darkening, light shafts and lens blur. */
+  effects: boolean;
 }
 
 export class PostFX {
@@ -258,7 +277,12 @@ export class PostFX {
     bloomStrength: 0.55,
     exposure: 1.15,
     supersample: 1,
+    samples: 0,
+    effects: false,
   };
+  private effects: ScreenEffects | null = null;
+  private view: EffectsView | null = null;
+  private subFrame = 0;
 
   /** Set while a multi-sample frame is being built up. */
   private accumulating = false;
@@ -310,6 +334,7 @@ export class PostFX {
         uBloomFar: { value: null },
         uBloomStrength: { value: 0.55 },
         uExposure: { value: 1.15 },
+        uVignette: { value: 0 },
       },
       depthTest: false,
       depthWrite: false,
@@ -333,7 +358,21 @@ export class PostFX {
   }
 
   configure(settings: PostFXSettings): void {
+    const previous = this.settings;
     this.settings = settings;
+    if (previous.samples !== settings.samples || previous.effects !== settings.effects) {
+      this.sceneTarget.depthTexture?.dispose();
+      this.sceneTarget.dispose();
+      this.sceneTarget = makeTarget(this.width, this.height, true, settings.samples, settings.effects);
+    }
+    if (settings.effects && !this.effects) {
+      this.effects = new ScreenEffects((material, target) => this.drawQuad(material, target));
+      this.effects.setSize(this.width, this.height);
+    } else if (!settings.effects) {
+      this.effects?.dispose();
+      this.effects = null;
+    }
+    this.compositeMaterial.uniforms.uVignette.value = settings.effects ? 0.34 : 0;
     this.compositeMaterial.uniforms.uBloomStrength.value = settings.bloom
       ? settings.bloomStrength
       : 0;
@@ -353,6 +392,7 @@ export class PostFX {
     this.width = width;
     this.height = height;
     this.sceneTarget.setSize(width, height);
+    this.effects?.setSize(width, height);
     this.accumTarget.setSize(width, height);
     this.brightTarget.setSize(Math.max(1, width >> 1), Math.max(1, height >> 1));
     this.blurTarget.setSize(Math.max(1, width >> 1), Math.max(1, height >> 1));
@@ -389,6 +429,9 @@ export class PostFX {
    * environment map were all investigated and cleared; measured here, the same
    * pixel reads **192,187,137 before and 46,96,24 after**.
    */
+  /** Shaders depend on where they draw, so anything preparing them must aim here. */
+  aimAtScene(): void { this.renderer.setRenderTarget(this.sceneTarget); }
+
   private clearTarget(target: WebGLRenderTarget, depth: boolean): void {
     this.renderer.getClearColor(this.savedClear);
     const savedAlpha = this.renderer.getClearAlpha();
@@ -424,7 +467,10 @@ export class PostFX {
     // Explicit, because autoClear is off: this one DOES want a fresh buffer
     // every sub-frame. It is the accumulator below that must survive.
     this.clearTarget(this.sceneTarget, true);
-    this.renderer.render(scene, camera);
+    const finished = this.effects && this.view
+      ? this.drawWithEffects(this.effects, this.view, scene, camera)
+      : (this.renderer.render(scene, camera), this.sceneTarget);
+    this.subFrame++;
     this.renderer.toneMapping = previousToneMapping;
     this.renderer.autoClear = previousAutoClear;
 
@@ -436,9 +482,30 @@ export class PostFX {
       this.accumulating = true;
     }
 
-    this.accumulateMaterial.uniforms.uSource.value = this.sceneTarget.texture;
+    this.accumulateMaterial.uniforms.uSource.value = finished.texture;
     this.accumulateMaterial.uniforms.uWeight.value = weight;
     this.drawQuad(this.accumulateMaterial, this.accumTarget);
+  }
+
+  /** What the depth effects need to know about this moment. */
+  setView(view: EffectsView): void {
+    this.view = view;
+  }
+
+  /** Everything but the broadcast graphics, then effects, then the graphics on top. */
+  private drawWithEffects(effects: ScreenEffects, view: EffectsView, scene: Scene, camera: Camera): WebGLRenderTarget {
+    const layers = camera.layers.mask, background = scene.background;
+    camera.layers.disable(OVERLAY_LAYER);
+    this.renderer.render(scene, camera);
+    const lit = effects.render(this.renderer, this.sceneTarget, camera as PerspectiveCamera, view, this.subFrame);
+    camera.layers.set(OVERLAY_LAYER);
+    // A background colour would clear the finished picture before drawing text on it.
+    scene.background = null;
+    this.renderer.setRenderTarget(lit);
+    this.renderer.render(scene, camera);
+    scene.background = background;
+    camera.layers.mask = layers;
+    return lit;
   }
 
   /** Bloom the accumulated frame, tone map it, and put it on the canvas. */
@@ -465,6 +532,7 @@ export class PostFX {
     this.drawQuad(this.compositeMaterial, null);
     this.renderer.setRenderTarget(null);
     this.accumulating = false;
+    this.subFrame = 0;
   }
 
   /** Horizontal then vertical, ping-ponging back into `target`. */
@@ -493,6 +561,8 @@ export class PostFX {
   }
 
   dispose(): void {
+    this.effects?.dispose();
+    this.sceneTarget.depthTexture?.dispose();
     this.sceneTarget.dispose();
     this.accumTarget.dispose();
     this.brightTarget.dispose();

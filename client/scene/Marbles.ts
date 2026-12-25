@@ -2,7 +2,7 @@
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
-  SRGBColorSpace, DynamicDrawUsage, RepeatWrapping,
+  SRGBColorSpace, DoubleSide, DynamicDrawUsage, RepeatWrapping,
 } from 'three';
 import type { RaceSpec, MarbleSpec } from '@shared/spec.ts';
 import { PHYSICS } from '@shared/spec.ts';
@@ -11,10 +11,11 @@ import type { Track } from '@shared/track.ts';
 import type { TrackGraph } from '@shared/trackGraph.ts';
 import { graphRoadSurface } from '@shared/graphSurface.ts';
 import type { RenderPreset } from '../render/presets.ts';
+import { makeGlass, type MarbleProbes } from '../render/MarbleProbes.ts';
 import { marblePattern, patternValue } from './MarbleAppearance.ts';
 import { rivalFor } from './RivalRoster.ts';
 import { drawRivalEmblem } from './RivalEmblem.ts';
-import { writeRoadShadow, ROAD_SHADOW_VERTICES } from './TrackPresentation.ts';
+import { writeRoadShadow, writeChannelShadow, CHANNEL_SHADOW_VERTICES, ROAD_SHADOW_VERTICES } from './TrackPresentation.ts';
 
 interface MarbleMaps { color: CanvasTexture; surface: CanvasTexture }
 function patternMap(seed:string,marble:MarbleSpec,width:number):MarbleMaps {
@@ -71,7 +72,7 @@ const smooth=(a:number,b:number,x:number)=>{const t=Math.max(0,Math.min(1,(x-a)/
 function softShadow():CanvasTexture {
   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
   const ctx=canvas.getContext('2d')!,gradient=ctx.createRadialGradient(32,32,2,32,32,32);
-  gradient.addColorStop(0,'rgba(9,16,24,0.56)');gradient.addColorStop(.38,'rgba(9,16,24,0.30)');gradient.addColorStop(1,'rgba(9,16,24,0)');
+  gradient.addColorStop(0,'rgba(0,0,0,0.62)');gradient.addColorStop(.38,'rgba(0,0,0,0.33)');gradient.addColorStop(1,'rgba(0,0,0,0)');
   ctx.fillStyle=gradient;ctx.fillRect(0,0,64,64);
   return new CanvasTexture(canvas);
 }
@@ -86,8 +87,9 @@ export class MarbleSet {
   private readonly shadowGeometry=new BufferGeometry();
   private readonly shadowMap=softShadow();
   private readonly shadowMaterial=new MeshBasicMaterial({map:this.shadowMap,transparent:true,depthWrite:false,toneMapped:false,
-    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
-  constructor(private readonly spec:Pick<RaceSpec, 'seed' | 'marbles'>,preset:RenderPreset,style:TrackStyle) {
+    polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1,side:DoubleSide});
+  constructor(private readonly spec:Pick<RaceSpec, 'seed' | 'marbles'>,preset:RenderPreset,private readonly style:TrackStyle,
+    private readonly probes?:MarbleProbes['uniforms']) {
     this.preset=preset;this.geometry=this.makeGeometry(preset);
     this.maps=spec.marbles.map(m=>patternMap(spec.seed,m,preset.id==='ligero'?256:512));
     this.meshes=spec.marbles.map((m,i)=>{
@@ -96,15 +98,19 @@ export class MarbleSet {
       mesh.userData.rival=rival;
       this.group.add(mesh);return mesh;
     });
-    if(style==='road') {
-      const vertices=spec.marbles.length*ROAD_SHADOW_VERTICES;
+    // Not in a glass tube: there is nothing for a shadow to fall on.
+    if(style!=='tube') {
+      const vertices=spec.marbles.length*(style==='road'?ROAD_SHADOW_VERTICES:CHANNEL_SHADOW_VERTICES);
       this.shadowGeometry.setAttribute('position',new BufferAttribute(new Float32Array(vertices*3),3).setUsage(DynamicDrawUsage));
       this.shadowGeometry.setAttribute('uv',new BufferAttribute(new Float32Array(vertices*2),2).setUsage(DynamicDrawUsage));
       this.shadow=new Mesh(this.shadowGeometry,this.shadowMaterial);
       this.shadow.frustumCulled=false;this.shadow.name='marble-contact-shadows';
       this.group.add(this.shadow);
     }
+    this.syncShadow();
   }
+  /** Roads always show it. In a bowl it steps aside once High computes the real thing. */
+  private syncShadow():void {if(this.shadow)this.shadow.visible=this.style==='road'||!this.preset.screenEffects;}
   private makeGeometry(p:RenderPreset):SphereGeometry {
     const [w,h]=p.id==='ligero'?[24,16]:p.id==='estandar'?[40,24]:[64,40];
     return new SphereGeometry(PHYSICS.marbleRadius,w,h);
@@ -115,6 +121,11 @@ export class MarbleSet {
       roughness:p.glossyMarbles?.25:.36,roughnessMap:maps.surface,
       bumpMap:p.id==='ligero'?null:maps.surface,bumpScale:.0008,
       envMapIntensity:p.env?1.35:0};
+    if(p.marbleReflections&&this.probes) {
+      const glass=new MeshPhysicalMaterial({map:maps.color,metalness:rival.metalness*.55,roughness:.34,envMapIntensity:1.1,
+        clearcoat:1,clearcoatRoughness:.025});
+      makeGlass(glass,this.probes);return glass;
+    }
     return p.id==='ligero'?new MeshStandardMaterial(options):new MeshPhysicalMaterial({...options,
       clearcoat:p.glossyMarbles?1:.85,clearcoatRoughness:p.glossyMarbles?.065:.11});
   }
@@ -127,16 +138,17 @@ export class MarbleSet {
       this.maps=this.spec.marbles.map(m=>patternMap(this.spec.seed,m,preset.id==='ligero'?256:512));
     }
     this.meshes.forEach((mesh,i)=>{(mesh.material as MeshStandardMaterial).dispose();mesh.material=this.material(i,preset);mesh.geometry=this.geometry;});
-    oldGeometry.dispose();this.preset=preset;
+    oldGeometry.dispose();this.preset=preset;this.syncShadow();
   }
   private disposeMaps():void {this.maps.forEach(m=>{m.color.dispose();m.surface.dispose();});}
   updateContacts(marbles: readonly {s:number;lateral:number}[],track:Track):void {
-    if(!this.shadow)return;
+    if(!this.shadow?.visible)return;
     const positions=this.shadowGeometry.getAttribute('position') as BufferAttribute;
     const uvs=this.shadowGeometry.getAttribute('uv') as BufferAttribute;
     for(let id=0;id<marbles.length;id++) {
       const marble=marbles[id];
-      writeRoadShadow(track,marble.s,marble.lateral,positions.array as Float32Array,uvs.array as Float32Array,id*ROAD_SHADOW_VERTICES);
+      if(this.style==='road')writeRoadShadow(track,marble.s,marble.lateral,positions.array as Float32Array,uvs.array as Float32Array,id*ROAD_SHADOW_VERTICES);
+      else writeChannelShadow(track,marble.s,marble.lateral/(track.tubeRadius-PHYSICS.marbleRadius-.05),positions.array as Float32Array,uvs.array as Float32Array,id*CHANNEL_SHADOW_VERTICES);
     }
     positions.needsUpdate=true;uvs.needsUpdate=true;
   }

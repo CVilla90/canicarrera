@@ -104,6 +104,7 @@ export async function exportRace({
   const displayWidth = canvas.clientWidth || window.innerWidth;
   const displayHeight = canvas.clientHeight || window.innerHeight;
   const previousRatio = scene.renderer.getPixelRatio();
+  const previousPreset = scene.renderPreset;
   const wasRunning = scene.isRunning;
   let encoder: WebCodecsEncoder | null = null;
   const yieldToLoop = makeYield();
@@ -118,6 +119,9 @@ export async function exportRace({
     // sub-frames, `beginExportRender` allocates for it, and `setSize` then sizes
     // those buffers to the export resolution rather than the display's.
     scene.setRenderPreset(preset);
+    // Frame one must already have its final surfaces, not swap them mid-video.
+    await scene.assetsReady();
+    if (signal?.aborted) throw new ExportAborted();
     scene.beginExportRender(preset.motionBlur);
 
     // Render at export resolution into the visible canvas with `updateStyle`
@@ -234,6 +238,7 @@ export async function exportRace({
     // Leave offline mode before resizing, so the supersampled buffers are not
     // briefly reallocated at display size on the way out.
     scene.endExportRender();
+    if (previousPreset) scene.setRenderPreset(previousPreset);
     scene.setPixelRatio(previousRatio);
     scene.setSize(displayWidth, displayHeight, true);
     scene.restart();
