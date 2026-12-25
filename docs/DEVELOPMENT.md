@@ -478,3 +478,6 @@ ids stay `ligero`, `estandar` and `alto`; people see Low, Mid and High. A saved
 - Name dark meshes by material (`dark-trunk`, `dark-stone`, `dark-cave`, `dark-timber`):
   `surfaceDetail` picks grain and relief from the name.
 - Everything there that moves reads the race clock and the marbles' positions, never the previous frame.
+- Space: paint anything that does not move with `paintCube`/`paintFlat`, then `paintAll`. Shader noise must read
+  `noiseVolume()`; noise worked out in the shader took Windows 3 to 6 s to compile. Cameras look down, so place
+  sights with `courseViews`/`seen`, not at random around the course.

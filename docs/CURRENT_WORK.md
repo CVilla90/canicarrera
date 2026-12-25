@@ -1,5 +1,35 @@
 # Current work checkpoint
 
+## 2026-12-25 — Space rebuilt
+
+The user found Space boring and asked for it to be full of planets, moons, galaxies, black
+holes, asteroids and stars. It now has a painted sky (Milky Way, coloured clouds, up to
+6,500 round stars), one great planet the race flies over, a sun that lights everything,
+a ringed planet, lava, ice, desert and ocean worlds, moons, a black hole that bends the
+sky behind it, a spiral galaxy, a supernova's remains, a pulsar, a turning wheel station,
+an asteroid belt the track dives through, comets, rockets and saucers. Five kinds of
+visitors (astronaut, Martian, a dog for Laika, robot, octopus) watch from small rocks beside
+the track, turn towards the race and cheer when it is near. The dark tube became a lit
+floor in thin glass, so the marbles stand out. No warp effects: the user had those removed.
+
+**How it is built.** `SpaceLayout` is pure and seeded. It tries places in front of the
+follow camera, which looks 20 to 40 degrees down, and keeps the one seen longest, clear of
+other sights and lit. `SpaceSky` holds the painter: sky and planets are painted once per
+race into textures (`paintAll`), so they cost the same to draw however detailed they are.
+`SpacePlanets`, `SpaceSights`, `SpaceModels` and `SpaceTrack` draw the rest; `SpaceWorld`
+joins them. `Clay.ts` is the model builder shared with the Dark Forest puppets.
+
+**Evidence.** Typecheck and **403/403 tests** pass. Five kinds of course and one split race inspected
+in pictures on High, Mid and Low at 390x844. In 14 courses every great sight is in the
+picture for at least 13% of the race. Median ms at 1920x1080: High 3.5 on the RTX 3070 Ti;
+Mid 9.1 and Low 4.3 on Intel Iris Xe (Jungle there: 19.4 and 5.5). Painting takes about 0.13 s.
+
+**Not verified yet:** GPU object counts after many loads, an MP4 export of the new Space,
+and a physical phone.
+
+**Next:** those checks, then an audit of the menus and of the desktop and phone interfaces,
+then push and redeploy.
+
 ## 2026-12-25 — Dark Forest / Selva Oscura (steps 2 to 4)
 
 A new world, `selvaoscura`, in the menu and in the random pool of **generator 7**.
@@ -37,9 +67,6 @@ Pictures: `artifacts/acceptance/2026-12-25-dark-forest/`.
 
 The stakeholder's ideas were reviewed in `STAKEHOLDER_IDEAS_2026-12-25.md`. Main finding:
 the winner always starts in the front row, because marbles never leave their lane.
-
-**Next:** full rework of Space, then an audit of the menus and of the desktop and phone
-interfaces, then push and redeploy.
 
 ## 2026-12-25 — three graphics tiers, Low / Mid / High (step 1 of the Dark Forest work)
 

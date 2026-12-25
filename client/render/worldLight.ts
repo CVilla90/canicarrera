@@ -25,6 +25,8 @@ const SURFACE: WorldLight = { sun: 1.5, sky: 1.15, lowSky: 2.1, haze: .0006, dir
 const ORBIT: WorldLight = { sun: 1, sky: 1, lowSky: 1.35, haze: 0, direction: [30, 60, 20] };
 
 const WORLDS: Partial<Record<PaletteName, Partial<WorldLight>>> = {
+  // Its sun is a real one in the sky; the scene turns the light to match.
+  space: { lowSky: 2.7 },
   jungla: { sun: 2.3, sky: 1.5, lowSky: 4.2, haze: .0011 },
   // Steep and warm: what little light there is falls almost straight through the canopy.
   selvaoscura: { sun: 2.6, sky: 1, lowSky: 2.1, haze: .0042, direction: [11, 44, 7] },

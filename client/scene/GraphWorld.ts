@@ -49,7 +49,7 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
   const course=graphSceneryCourse(graph);
   const water=layout.water?buildWaterWorld(layout.water,terrain.meshHeightAt,{course,preset,reserved:layout.attribution.propExclusions}):null;
   if(water)group.add(water.group);
-  const space = palette.kind === 'orbit' ? buildSpaceWorld(course, seed, preset) : null;
+  const space = palette.kind === 'orbit' ? buildSpaceWorld(course, seed, palette) : null;
   if (space) group.add(space.group);
   if (palette.kind === 'surface' && palette.ground !== null) {
     const g = new PlaneGeometry(terrain.size, terrain.size, terrain.segments, terrain.segments), positions = g.getAttribute('position');
@@ -73,17 +73,6 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
       }); mesh.instanceMatrix.needsUpdate = true; group.add(mesh);
     }
   }
-  if (palette.kind === 'orbit') {
-    const rng = stream(seed, COSMETIC.stars), positions = new Float32Array(palette.starCount * 3);
-    for (let i = 0; i < palette.starCount; i++) {
-      const u = rng.range(-1, 1), phi = rng.range(0, Math.PI * 2), r = rng.range(180, 420), sq = Math.sqrt(1 - u * u);
-      positions.set([terrain.centre.x + r * sq * Math.cos(phi), terrain.centre.y + r * u * .7 + 40,
-        terrain.centre.z + r * sq * Math.sin(phi)], i * 3);
-    }
-    const geo = new BufferGeometry(); geo.setAttribute('position', new BufferAttribute(positions, 3));
-    const stars = new Points(geo, new PointsMaterial({ color: palette.star, size: 1.1, transparent: true, opacity: .85, fog: false, depthWrite: false }));
-    stars.name = 'graph-stars'; group.add(stars);
-  }
   let motes: WorldParts['motes'] = null;
   if (palette.moteCount > 0) {
     const rng = stream(seed, COSMETIC.motes), initial = new Float32Array(palette.moteCount * 3);
@@ -104,6 +93,6 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
       ...(layout.volcanoes?.volcanoes.map(v=>({points:[{x:v.x,z:v.z}],radius:v.radius}))??[]),
       ...layout.props.map(p=>({points:[{x:p.x,z:p.z}],radius:p.radius}))],characterGroundAt:terrain.meshHeightAt,
     setPreset: next => { forest?.setPreset(next); volcanoes?.setPreset(next); space?.setPreset(next); water?.setPreset(next);lake?.setPreset(next); },
-    updateSpace: space?.update,
+    updateSpace: space?.update, space: space ?? undefined,
     updateForest: time => forest?.update(time), updateVolcanoes: time => { lava?.update(time); volcanoes?.update(time); lake?.update(time); } };
 }

@@ -65,7 +65,7 @@ import { buildWaterWorld } from './WaterWorld.ts';
 import { buildMagmaLayout } from './MagmaLayout.ts';
 import { buildMagmaWorld, buildLavaLakeMesh, magmaMaterial } from './MagmaWorld.ts';
 import { buildLavaLake, buildLavaPonds, lavaTerrain, type LavaLake } from './LavaLakeLayout.ts';
-import { buildSpaceWorld } from './SpaceWorld.ts';
+import { buildSpaceWorld, type SpaceWorld } from './SpaceWorld.ts';
 import { skyMaterial } from '../render/sky.ts';
 import { buildRailwayLayout } from './RailwayLayout.ts';
 import { buildRailwaySupports } from './RailwayWorld.ts';
@@ -104,6 +104,8 @@ export interface WorldParts {
   updateForest?: (time: number) => void;
   updateVolcanoes?: (time: number) => void;
   updateSpace?: (time: number, camera: Vector3) => void;
+  /** Space paints its sky and planets once, and lights the race from its own sun. */
+  space?: SpaceWorld;
   /** The Dark Forest, whose light and track follow its own layout. */
   dark?: { forest: DarkForest; parts: DarkForestParts };
 }
@@ -830,9 +832,9 @@ export function buildWorld(
     : { billboards: [], propExclusions: [], spectatorExclusions: [] };
   const characterReservations:PropExclusionZone[]=[...volcanoExclusions,...attribution.propExclusions];
   if (palette.kind !== 'surface') {
-    const space = buildSpaceWorld(track, seed, options.preset);
+    const space = buildSpaceWorld(track, seed, palette);
     group.add(space.group);
-    return { group, motes: null, setPiece: null, attribution, water: null, updateSpace: space.update, setPreset: space.setPreset };
+    return { group, motes: null, setPiece: null, attribution, water: null, updateSpace: space.update, setPreset: space.setPreset, space };
   }
 
   // TerrainLayout owns both the world extent and the complete height function.

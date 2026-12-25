@@ -1,15 +1,17 @@
 /** Internal fork road. Every surface belongs to an actual physical edge. */
-import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
+import { BoxGeometry, BufferAttribute, BufferGeometry, DoubleSide, Group, InstancedMesh, type Material, Matrix4, Mesh, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 import type { TrackGraph } from '@shared/trackGraph.ts';
 import type { Palette } from '@shared/palette.ts';
 import { graphRoadSurface } from '@shared/graphSurface.ts';
+import { spaceFloorMaterial, spaceGlassMaterial, type SpaceTrack } from './SpaceTrack.ts';
 import { woodMaterial } from './LogTrackWorld.ts';
 import { rockTrackMaterial } from './RockTrackWorld.ts';
 export { graphRoadSurface, graphRoadContact, type GraphRoadSurface } from '@shared/graphSurface.ts';
 
-export function buildGraphRoad(graph: TrackGraph, palette?: Palette): { group: Group; dispose: () => void } {
+export function buildGraphRoad(graph: TrackGraph, palette?: Palette): { group: Group; dispose: () => void; space: SpaceTrack | null } {
   const group = new Group(); group.name = 'internal-fork-road';
-  const geometries: BufferGeometry[] = [], materials: MeshStandardMaterial[] = [];
+  const geometries: BufferGeometry[] = [], materials: Material[] = [];
+  const inSpace = palette?.name === 'space', time = { value: 0 }, gain = { value: 1 }, whole = graph.approach.length + graph.branches[0].length + graph.exit.length;
   // Branch ribbons coincide at the welded nodes. A small raster depth bias
   // prevents flicker on that shared asphalt; it changes no contact vertices.
   for (const edge of graph.edges.values()) {
@@ -23,8 +25,11 @@ export function buildGraphRoad(graph: TrackGraph, palette?: Palette): { group: G
     const material = palette?.name === 'jungla' ? woodMaterial(0xb8824f, 'heartwood') : palette?.name==='magma'?rockTrackMaterial():
       new MeshStandardMaterial({ color: palette?.name==='desierto'?0xb79168:palette?.trackColor || 0x343f4b, roughness: .88, side: DoubleSide });
     if(palette?.kind==='orbit') {material.color.setHex(palette.glass);material.transparent=true;material.opacity=.14;material.depthWrite=false;}
+    // Where this edge starts, counted along the way through the first branch.
+    const from = edge === graph.approach ? 0 : edge === graph.exit ? whole - edge.length : graph.approach.length;
     material.polygonOffset = true; material.polygonOffsetFactor = edge === graph.branches[1] ? 1 : 0; material.polygonOffsetUnits = 1;
-    const mesh = new Mesh(geometry, material); mesh.name = `road-edge:${edge.spec.id}`; mesh.receiveShadow = true;
+    const mesh = new Mesh(geometry, inSpace ? spaceFloorMaterial(whole, graph.spec.halfWidth, time, from) : material); mesh.name = `road-edge:${edge.spec.id}`; mesh.receiveShadow = true;
+    if (inSpace) { mesh.renderOrder = 1; materials.push(mesh.material); }
     group.add(mesh); geometries.push(geometry); materials.push(material);
     // Paint follows each actual road. It never creates a road between routes.
     const painted = new Float32Array((data.steps + 1) * 12), paintIndices: number[] = [];
@@ -100,20 +105,20 @@ export function buildGraphRoad(graph: TrackGraph, palette?: Palette): { group: G
       group.add(bark); geometries.push(barkGeo); materials.push(barkMat);
     }
     if(palette?.kind==='orbit') {
-      const positions:number[]=[],indices:number[]=[],radial=24,radius=graph.spec.halfWidth+.7;
+      const positions:number[]=[],along:number[]=[],indices:number[]=[],radial=24,radius=graph.spec.halfWidth+.7;
       for(let i=0;i<=data.steps;i++) {
         const f=edge.table.frameAt(i*edge.length/data.steps);
         for(let j=0;j<=radial;j++){const angle=j/radial*Math.PI*2;
-          const p=f.p.clone().addScaled(f.d,-1.5+Math.cos(angle)*radius).addScaled(f.side,Math.sin(angle)*radius);positions.push(p.x,p.y,p.z);
+          const p=f.p.clone().addScaled(f.d,-1.5+Math.cos(angle)*radius).addScaled(f.side,Math.sin(angle)*radius);positions.push(p.x,p.y,p.z);along.push(i*edge.length/data.steps,j);
           if(i&&j){const k=i*(radial+1)+j,a=k-radial-1;indices.push(a-1,k-1,a,k-1,k,a);}}
       }
-      const glassGeo=new BufferGeometry();glassGeo.setAttribute('position',new BufferAttribute(new Float32Array(positions),3));glassGeo.setIndex(indices);glassGeo.computeVertexNormals();
-      const glassMat=new MeshStandardMaterial({color:palette.glass,transparent:true,opacity:palette.glassOpacity,depthWrite:false,side:DoubleSide,roughness:.3,metalness:.1});
+      const glassGeo=new BufferGeometry();glassGeo.setAttribute('position',new BufferAttribute(new Float32Array(positions),3));glassGeo.setAttribute('uv',new BufferAttribute(new Float32Array(along),2));glassGeo.setIndex(indices);glassGeo.computeVertexNormals();
+      const glassMat=inSpace?spaceGlassMaterial(whole,time,gain,from):new MeshStandardMaterial({color:palette.glass,transparent:true,opacity:palette.glassOpacity,depthWrite:false,side:DoubleSide,roughness:.3,metalness:.1});
       const glass=new Mesh(glassGeo,glassMat);glass.name=`graph-closed-glass:${edge.spec.id}`;group.add(glass);geometries.push(glassGeo);materials.push(glassMat);
     }
   }
   let disposed = false;
-  return { group, dispose: () => {
+  return { group, space: inSpace ? { group, update: (now) => { time.value = now; }, setPreset: (preset) => { gain.value = preset === 'ligero' ? .5 : 1; } } : null, dispose: () => {
     if (disposed) return; disposed = true;
     group.traverse(object=>{if(object instanceof InstancedMesh)object.dispose();});
     group.removeFromParent(); group.clear(); geometries.forEach(g => g.dispose()); materials.forEach(m => m.dispose());

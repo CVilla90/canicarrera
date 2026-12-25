@@ -221,7 +221,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     wire: 0x729ab5, ringA: 0x52ddeb, ringB: 0xb490ff, finish: 0xffdf7b,
     star: 0xcbdfff, starCount: 1800, marbleSat: .88, marbleLight: .55,
     keyLight: 0xeaf2ff, fillLight: 0x7890cd, groundLight: 0x152342,
-    exposure: .94, characterCount: 0,
+    keyIntensity: 3.1, hemiIntensity: .75, ambientIntensity: .16, rimIntensity: .55, exposure: .94, characterCount: 0,
   },
   neon: {
     ...ORBIT,

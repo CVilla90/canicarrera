@@ -65,6 +65,8 @@ import { buildLogTrack } from './LogTrackWorld.ts';
 import { buildTrackFurniture as buildFurniture } from './TrackFurniture.ts';
 import { rockTrackMaterial } from './RockTrackWorld.ts';
 import { buildGraphRoad } from './GraphTrackPresentation.ts';
+import { disposeNoiseVolume } from './SpaceSky.ts';
+import { buildSpaceTrack, type SpaceTrack } from './SpaceTrack.ts';
 import { buildGraphWorld } from './GraphWorld.ts';
 import { buildDarkGraphTrack, buildDarkTrack, type DarkTrackParts } from './DarkTrack.ts';
 import type { AirState } from './DarkForestAir.ts';
@@ -336,6 +338,8 @@ export class RaceScene {
     this.syncEnvironment();
     this.syncMarbleMaterials();
     this.world?.setPreset?.(effective.id);
+    this.syncSpace();
+    this.spaceTrack?.setPreset(effective.id);
     this.darkTrack?.setPreset(effective.id);
     this.scenery?.setDetail(effective.detail);
     this.syncSurfaces();
@@ -520,6 +524,8 @@ export class RaceScene {
     this.cameraPlanBuildMs = performance.now() - planStarted;
     // After the plan: shots are chosen against the same scene on every tier.
     if (this.world.dark) { this.world.setPreset?.(this.preset.id); this.darkTrack?.setPreset(this.preset.id); }
+    if (this.world.space) this.world.setPreset?.(this.preset.id);
+    this.syncSpace();
     this.buildScenery(palette, grandPrixLayout ? grandPrixCoverSite(this.track, grandPrixLayout) : this.world.coverSite);
     this.syncPostFX();
     this.updateVisuals(0);
@@ -547,8 +553,11 @@ export class RaceScene {
     this.attribution=buildAttribution(this.world.attribution,this.renderer.capabilities.getMaxAnisotropy(),this.billboard);
     this.scene.add(this.attribution.billboards);this.camera.add(this.attribution.endCard);this.attribution.resize(this.camera.aspect);
     this.broadcast=buildBroadcastOverlay(spec);this.broadcast.setLanguage(this.broadcastLanguage);this.camera.add(this.broadcast.group);
+    if(this.world.space) this.world.setPreset?.(this.preset.id);
+    this.syncSpace();
     if(this.world.dark) {this.darkTrack=buildDarkGraphTrack(this.graph,this.world.dark.forest);this.darkTrack.setPreset(this.preset.id);this.world.setPreset?.(this.preset.id);}
-    const road=this.darkTrack??buildGraphRoad(this.graph,palette);this.trackGroup=road.group;
+    const plain=this.darkTrack?null:buildGraphRoad(this.graph,palette),road=this.darkTrack??plain!;this.trackGroup=road.group;
+    this.spaceTrack=plain?.space??null;this.spaceTrack?.setPreset(this.preset.id);
     for(const [name,edge,s,color] of [
       ['graph-grid',this.graph.approach,3,palette.ringA],
       ['graph-finish',this.graph.exit,this.graph.finishLocalS,palette.finish],
@@ -580,7 +589,7 @@ export class RaceScene {
     this.updateScenery(sample.time);
     const leaders=sample.standings.slice(0,2).map(id=>sample.marbles.find(m=>m.id===id)!);
     this.updateAir(sample.time,leaders.map(m=>graphCourseS(graph,m)),leaders.map(m=>m.position));
-    this.world?.updateSpace?.(sample.time,this.camera.position);
+    this.world?.updateSpace?.(sample.time,this.camera.position);this.spaceTrack?.update(sample.time);
     if(this.cast) {
       const leader=sample.marbles.find(m=>m.id===sample.standings[0])!;
       let physicalS=leader.localS;
@@ -829,6 +838,17 @@ export class RaceScene {
   /** High's downloads for the current race. Settles even when they fail. */
   private assets: Promise<void> = Promise.resolve();
 
+  private spaceTrack: SpaceTrack | null = null;
+  private readonly sunFrom = new Vector3();
+  /** Paints Space's sky and planets for the current tier, and lights the race from its sun. */
+  private syncSpace(): void {
+    const space = this.world?.space; if (!space || this.contextLost) return;
+    space.prepare(this.renderer);
+    const key = this.lightGroup?.getObjectByName('world-key-light'), rim = this.lightGroup?.getObjectByName('world-rim-light'), middle = this.track ? this.track.table.frameAt(this.track.total / 2).p : this.graph!.exit.table.frameAt(0).p;
+    if (!key || !rim) return;
+    key.position.copy(space.sun).sub(this.sunFrom.set(middle.x, middle.y, middle.z)).normalize().multiplyScalar(60); rim.position.copy(key.position).multiplyScalar(-1).setY(Math.abs(key.position.y) * .6);
+  }
+
   private scenery: SceneryDetail | null = null;
   private probes: MarbleProbes | null = null;
   private readonly probePosition = new Vector3();
@@ -995,7 +1015,7 @@ export class RaceScene {
   private buildStars(): void {
     const palette = PALETTES[this.spec!.palette];
     // Surface worlds have a sky instead. `starCount: 0` is the switch.
-    if (palette.starCount <= 0) return;
+    if (palette.starCount <= 0 || this.world?.space) return;
     const rng = stream(this.spec!.seed, COSMETIC.stars);
     const n = palette.starCount;
     const pos = new Float32Array(n * 3);
@@ -1086,6 +1106,15 @@ export class RaceScene {
       this.buildTrackFurniture(group, track, palette);
       this.scene.add(group);
       this.trackGroup = group;
+      return;
+    }
+
+    if (palette.name === 'space') {
+      this.spaceTrack = buildSpaceTrack(track, tubular);
+      this.spaceTrack.setPreset(this.preset.id);
+      group.add(this.spaceTrack.group);
+      this.buildTrackFurniture(group, track, palette);
+      this.scene.add(group); this.trackGroup = group;
       return;
     }
 
@@ -1189,6 +1218,7 @@ export class RaceScene {
     this.updateScenery(sample.time);
     this.updateAir(sample.time, sample.subjectIds.map((id) => sample.marbles[id].s), sample.subjectIds.map((id) => sample.marbles[id].position));
     this.world?.updateSpace?.(sample.time, this.camera.position);
+    this.spaceTrack?.update(sample.time);
 
     // Driven by SIM TIME and the leader's position, never by a wall clock. That
     // is what makes the cast identical in the preview and in the exported file:
@@ -1365,6 +1395,7 @@ export class RaceScene {
       textures.forEach(texture=>texture.dispose());
       materials.forEach((material) => material.dispose());
       this.trackGroup = null;
+      this.spaceTrack = null;
     }
     if (this.starField) {
       this.scene.remove(this.starField);
@@ -1399,6 +1430,7 @@ export class RaceScene {
     if (this.world) {
       this.scene.remove(this.world.group);
       this.world.dark?.parts.dispose();
+      this.world.space?.dispose();
       const geometries = new Set<BufferGeometry>(), materials = new Set<Material>();
       this.world.group.traverse((object) => {
         if (object instanceof InstancedMesh) object.dispose();
@@ -1437,6 +1469,7 @@ export class RaceScene {
     disposeSurfaceTextures();
     disposeLeafAtlas();
     disposeNoiseTexture();
+    disposeNoiseVolume();
     this.probes?.dispose();
     this.probes = null;
     this.renderer.dispose();

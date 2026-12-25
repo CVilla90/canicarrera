@@ -27,8 +27,8 @@ Magma and Grand Prix, including selectable split/merge races. Jungle uses a
 wider half-log with pale heartwood and dark bark; Magma uses a rock half-channel
 over matte rocky terrain, with discrete orange lava flows, basalt boulders and
 active/dormant craters. Its local art pass removes the all-over glowing veins
-and softens volcanic effects. Space keeps the transparent tube and
-adds cosmic scenery. Warp speed, its portals and its camera zoom have been removed
+and softens volcanic effects. Space has a lit floor in a
+glass tube among planets, a black hole, a galaxy and an asteroid belt. Warp speed, its portals and its camera zoom have been removed
 from regular and split races at the user's request.
 New races run about twenty seconds longer; accepted cinematic inserts last a
 seeded two to three seconds longer while preserving the main chase view.
