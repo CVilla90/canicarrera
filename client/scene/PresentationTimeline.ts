@@ -26,6 +26,14 @@ export function presentationSample(count: number) {
 }
 export type PresentationSample = ReturnType<typeof presentationSample>;
 
+/** The three fastest: a straggler does not slow the sound of a race, nor does a winner who has stopped. */
+export const leading = (speeds: number[]): number => speeds.sort((a, b) => b - a).slice(0, 3).reduce((sum, v) => sum + Math.max(0, v), 0) / Math.min(3, speeds.length);
+/** Rounded, so that a score reads the same on every machine. */
+export function paceOf(speeds: number[], step: number): { step: number; samples: number[] } {
+  const top = Math.max(1e-6, ...speeds);
+  return { step, samples: speeds.map(speed => Math.round(speed / top * 1000) / 1000) };
+}
+
 export class PresentationTimeline {
   plan: CameraPlan | null = null;
   /** Set by the scene once it knows where a stage fits. Without it the video stays at the finish line. */
@@ -94,6 +102,18 @@ export class PresentationTimeline {
       finishOrder: sim.finishOrder.map(({ id, name, place, finishTime }) => ({ id, name, place, finishTime })),
       events: sim.events, tension: sim.tension };
     this.firstFinishTime = sim.events.find(event => event.kind === 'finish')?.t ?? Infinity;
+  }
+
+  /** Speed of the three fastest, against the fastest moment of the race. What the rolling sound follows. */
+  pace(step = .25): { step: number; samples: number[] } {
+    const count = this.spec.marbles.length, every = Math.round(step / PHYSICS.dt), speeds: number[] = [];
+    for (let tick = every; tick < this.ticks; tick += every) {
+      speeds.push(leading(Array.from({ length: count }, (_, id) => {
+        const at = (tick * count + id) * MARBLE_STRIDE + 7;
+        return (this.poses[at] - this.poses[at - every * count * MARBLE_STRIDE]) / step;
+      })));
+    }
+    return paceOf(speeds, step);
   }
 
   /** No simulation mutation; arbitrary query order and shutter subframes are safe. */

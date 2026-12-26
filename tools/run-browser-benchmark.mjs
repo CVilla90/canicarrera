@@ -8,8 +8,8 @@
  *
  * Examples:
  *   node tools/run-browser-benchmark.mjs --quality=1080p30
- *   node tools/run-browser-benchmark.mjs --quality=1080p30 --genre=rock
- *   node tools/run-browser-benchmark.mjs --quality=1080p30 --genre=orchestral
+ *   node tools/run-browser-benchmark.mjs --quality=1080p30 --theme=magma
+ *   node tools/run-browser-benchmark.mjs --quality=1080p30 --theme=space
  *   node tools/run-browser-benchmark.mjs --quality=1080p60 --cpu-throttle=4 --hardware-concurrency=4
  *   node tools/run-browser-benchmark.mjs --mode=low-power --probe-only
  *   node tools/run-browser-benchmark.mjs --mode=swiftshader --probe-only
@@ -39,7 +39,7 @@ const seed = args.get('seed') ?? 'B1BENCH1';
 const serverUrl = args.get('url') ?? 'http://127.0.0.1:5000/';
 const probeOnly = args.get('probe-only') === 'true';
 const audio = args.get('audio') !== 'false';
-const genre = args.get('genre') ?? 'dnb';
+const theme = args.get('theme') ?? 'mapa';
 const cpuThrottle = Number(args.get('cpu-throttle') ?? '1');
 const hardwareConcurrency = Number(args.get('hardware-concurrency') ?? '0');
 const outputRoot = resolve(args.get('output-dir') ?? join(tmpdir(), 'canicarrera-b1-output'));
@@ -54,16 +54,16 @@ async function main() {
   }
   if (!['ligero', 'estandar', 'alto'].includes(preset)) throw new Error(`Unknown preset ${preset}; use ligero, estandar, or alto.`);
   if (!(cpuThrottle >= 1)) throw new Error('cpu-throttle must be at least 1.');
-  if (!['dnb', 'kids', 'rock', 'arcade', 'electronic', 'orchestral', 'latin'].includes(genre)) {
+  if (!['mapa', 'space', 'selvaoscura', 'jungla', 'desierto', 'glaciar', 'magma', 'grandprix'].includes(theme)) {
     throw new Error(
-      `Unknown genre ${genre}; use dnb, kids, rock, arcade, electronic, orchestral, or latin.`,
+      `Unknown theme ${theme}; use mapa or the name of a world.`,
     );
   }
 
   const runName = [
     mode,
     probeOnly ? 'probe' : quality,
-    genre,
+    theme,
     cpuThrottle > 1 ? `cpu${cpuThrottle}` : 'cpu1',
   ].join('-');
   const profileDir = await mkdtemp(join(tmpdir(), 'canicarrera-browser-benchmark-'));
@@ -134,7 +134,7 @@ async function main() {
   const uiChecks=args.has('apex-ui-checks')
     ? await (await import('./check-apex-ui.mjs')).checkApexUi(page,browser,url.href,downloadDir,{evaluate,waitFor,delay})
     : null;
-  const genreControl = await selectGenre(page, genre);
+  const themeControl = await selectTheme(page, theme);
   const before = await collectPageState(page);
   const captureReferences = !probeOnly && (uiChecks || args.has('encoded-references'));
   if(captureReferences) await evaluate(page,`(() => {
@@ -172,7 +172,7 @@ async function main() {
     exportResult = await runUiExport(page, {
       quality,
       audio,
-      genreControl,
+      themeControl,
       downloadDir,
       seed: before.seed,
       timeoutMs: cpuThrottle > 1 ? 1_200_000 : 900_000,
@@ -199,7 +199,7 @@ async function main() {
 
   const lifecycle=args.has('apex-lifecycle')
     ? await (await import('./check-apex-lifecycle.mjs')).checkApexLifecycle(page,browser,downloadDir,{
-      evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl,
+      evaluate,waitFor,delay,runUiExport,quality,audio,themeControl,serverUrl,
       // Fewer rounds only when the export part is what is being checked.
       rounds:Math.max(3,Number(args.get('lifecycle-rounds')??8)),
     }) : null;
@@ -214,7 +214,7 @@ async function main() {
       quality: probeOnly ? null : quality,
       probeOnly,
       audio: probeOnly ? null : audio,
-      genre,
+      theme,
       cpuThrottle,
       hardwareConcurrency: hardwareConcurrency || null,
       seed: before.seed,
@@ -471,7 +471,7 @@ async function runUiExport(cdp, options) {
   const file = await stat(filePath);
   return {
     selected: panelBefore.startText,
-    genreControl: options.genreControl,
+    themeControl: options.themeControl,
     panelBefore: panelBefore.panelText,
     audioControl: audioState,
     doneText,
@@ -485,7 +485,7 @@ async function runUiExport(cdp, options) {
   };
 }
 
-async function selectGenre(cdp, genre) {
+async function selectTheme(cdp, theme) {
   const opened = await evaluate(cdp, `(() => {
     const button = Array.from(document.querySelectorAll('button')).find((item) =>
       /^(settings|ajustes)$/i.test(item.getAttribute('aria-label') || '')
@@ -497,10 +497,10 @@ async function selectGenre(cdp, genre) {
   if (!opened) throw new Error('Could not open the real audio settings panel.');
   await delay(100);
 
-  const current = await evaluate(cdp, `document.getElementById('audio-genre')?.value ?? null`);
-  if (current === genre) {
+  const current = await evaluate(cdp, `document.getElementById('audio-theme')?.value ?? null`);
+  if (current === theme) {
     await evaluate(cdp, `(() => {
-      const select = document.getElementById('audio-genre');
+      const select = document.getElementById('audio-theme');
       if (!select) return false;
       select.value = select.value === 'dnb' ? 'kids' : 'dnb';
       select.dispatchEvent(new Event('change', { bubbles: true }));
@@ -510,20 +510,20 @@ async function selectGenre(cdp, genre) {
   }
 
   const selected = await evaluate(cdp, `(() => {
-    const select = document.getElementById('audio-genre');
+    const select = document.getElementById('audio-theme');
     if (!select) return null;
-    select.value = ${JSON.stringify(genre)};
+    select.value = ${JSON.stringify(theme)};
     select.dispatchEvent(new Event('change', { bubbles: true }));
-    return { requested: ${JSON.stringify(genre)}, selected: select.value };
+    return { requested: ${JSON.stringify(theme)}, selected: select.value };
   })()`);
   await delay(150);
   const persisted = await evaluate(cdp, `(() => {
-    const select = document.getElementById('audio-genre');
+    const select = document.getElementById('audio-theme');
     let stored = null;
     try { stored = JSON.parse(localStorage.getItem('canicarrera.audio.v1') || 'null'); } catch {}
-    return { selected: select?.value ?? null, storedGenre: stored?.genre ?? null };
+    return { selected: select?.value ?? null, storedTheme: stored?.theme ?? null };
   })()`);
-  if (!selected || persisted.selected !== genre || persisted.storedGenre !== genre) {
+  if (!selected || persisted.selected !== theme || persisted.storedTheme !== theme) {
     throw new Error(`Genre selection did not persist: ${JSON.stringify({ selected, persisted })}`);
   }
   return { ...selected, ...persisted };

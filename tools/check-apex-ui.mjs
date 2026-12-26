@@ -15,7 +15,7 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     await page.call('Page.navigate',{url:address});
     await waitFor(page,'Boolean(window.__canicarrera?.sim && window.__canicarrera?.isRunning)',120000,'APEX production boot');
   };
-  const state=()=>evaluate(page,`({spec:window.__canicarrera.spec,billboard:window.__canicarrera.billboard,genre:JSON.parse(localStorage.getItem('canicarrera.audio.v1')).genre})`);
+  const state=()=>evaluate(page,`({spec:window.__canicarrera.spec,billboard:window.__canicarrera.billboard,theme:JSON.parse(localStorage.getItem('canicarrera.audio.v1')).theme})`);
   const click=async pattern=>{
     await waitFor(page,`Array.from(document.querySelectorAll('button')).some(b=>!b.disabled && (new RegExp(${JSON.stringify(pattern)},'i').test(b.textContent.trim()) || new RegExp(${JSON.stringify(pattern)},'i').test(b.title)))`,10000,`enabled ${pattern} button`);
     const found=await evaluate(page,`(() => {
@@ -58,11 +58,11 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     // Exercise a known Circuit independently of the requested export fixture.
     const decorated=new URL(url);
     for(const [key,value] of [['c','APEXGP04'],['world','grandprix'],['track','circuito'],['g','4']])decorated.searchParams.set(key,value);
-    decorated.searchParams.set('music','rock');decorated.searchParams.set('billboard','APEX QA');
+    decorated.searchParams.set('music','magma');decorated.searchParams.set('billboard','APEX QA');
     for(const [key,value] of [['billboardFrame','#123456'],['billboardBoard','#223344'],['billboardFont','#fefefe']])decorated.searchParams.set(key,value);
     await boot(decorated.href);const initial=await state();
     const server=await post({seed:initial.spec.seed,palette:'grandprix',archetype:'circuito',generator:4});
-    assert.deepEqual(initial.spec,server.body.spec);assert.equal(initial.genre,'rock');assert.equal(initial.billboard.text,'APEX QA');
+    assert.deepEqual(initial.spec,server.body.spec);assert.equal(initial.theme,'magma');assert.equal(initial.billboard.text,'APEX QA');
     passed('production seeded Circuit matches HTTP with billboard and music');
     await click('^copiar enlace$|^copy link$');
     const copied=await evaluate(page,'navigator.clipboard.readText()');
@@ -100,22 +100,22 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
       assert.equal(await evaluate(page,`document.getElementById('race-track').value`),'');
       await select('race-track','helice');await select('race-world','desierto');await select('race-world','jungla');await select('race-world','grandprix');
       assert.equal(await evaluate(page,`document.getElementById('race-track').value`),'helice');
-      await select('race-track','circuito');await select('race-music','latin');
+      await select('race-track','circuito');await select('race-music','desierto');
       const bounds=await evaluate(page,`(() => {const e=document.querySelector('[role="dialog"]'),b=e.getBoundingClientRect();return {left:b.left,right:b.right,width:innerWidth};})()`);
       assert.ok(bounds.left>=0&&bounds.right<=bounds.width+1);
       await writeFile(join(outputDir,`setup-${width}.png`),Buffer.from((await page.call('Page.captureScreenshot',{format:'png'})).data,'base64'));
       await click('^cancelar$|^cancel$');assert.equal(await evaluate(page,`Boolean(document.getElementById('race-world'))`),false);
       await click('nueva carrera|new race');
-      await select('race-world','grandprix');await select('race-music','latin');
+      await select('race-world','grandprix');await select('race-music','desierto');
       const oldSeed=(await state()).spec.seed;
       await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(oldSeed)} && window.__canicarrera?.isRunning`,120000,'configured race');
       const configured=await state();assert.equal(configured.spec.palette,'grandprix');assert.equal(configured.spec.archetype,'circuito');
-      assert.equal(configured.spec.generator,8);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
+      assert.equal(configured.spec.generator,8);assert.equal(configured.theme,'desierto');assert.equal(configured.billboard,null);
       passed(`${width}px setup: GP default, explicit Random/legacy choices, Cancel, and configured start`);
       await click('nueva carrera|new race');
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('input[name="race-world"]')].map(o=>o.value)`),['','space','selvaoscura','jungla','desierto','glaciar','magma','grandprix']);
-      await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','rock');
+      await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','magma');
       const beforeBranch=(await state()).spec.seed;await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(beforeBranch)} && window.__canicarrera?.isRunning`,120000,'configured public branch');
       const branch=await state();assert.equal(branch.spec.version,4);assert.equal(branch.spec.generator,9);assert.equal(branch.spec.archetype,'bifurcacion');assert.equal(branch.spec.palette,'space');

@@ -13,7 +13,7 @@
  * want to work.
  */
 import { simulateRace, buildRaceScore, type PublicRaceSpec } from '@shared/publicRace.ts';
-import type { MusicGenre } from '@shared/audio/score.ts';
+import { themeFor, type ThemeChoice } from '@shared/audio/themes.ts';
 import type { RaceScene } from '../scene/RaceScene.ts';
 import { makeYield } from '../lib/yield.ts';
 import { encodeAudioBuffer, pickAudioConfig, renderScore } from '../audio/render.ts';
@@ -63,7 +63,7 @@ export interface ExportOptions {
    * people watch the preview in silence at a desk and still want sound in the
    * video they are about to upload.
    */
-  audio: (Mix & { genre: MusicGenre }) | null;
+  audio: (Mix & { theme: ThemeChoice }) | null;
   onProgress?: (progress: ExportProgress) => void;
   signal?: AbortSignal;
 }
@@ -154,7 +154,7 @@ export async function exportRace({
         secondsLeft: null,
         queuePressure: 0,
       });
-      const score = buildRaceScore(spec, summary, { genre: audio.genre, lead });
+      const score = buildRaceScore(spec, summary, { theme: themeFor(audio.theme, spec.palette), pace: scene.timeline?.pace(), lead });
       const buffer = await renderScore(score, audio);
       if (signal?.aborted) throw new ExportAborted();
       await encodeAudioBuffer(buffer, audioEncoder);

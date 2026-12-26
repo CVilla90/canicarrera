@@ -1,17 +1,18 @@
 import { useCallback, useRef, useState } from 'react';
 
-import { isMusicGenre, MUSIC_GENRES, type MusicGenre } from '@shared/audio/score.ts';
+import { isThemeChoice } from '@shared/audio/themes.ts';
 import type { AudioSettings } from '../audio/director.ts';
 import type { Translate } from '../i18n.ts';
 import { Icon } from './Icons.tsx';
 import { useEscape } from './Panel.tsx';
+import { ThemeOptions } from './ThemeOptions.tsx';
 
 /**
  * The sound control.
  *
  * Closed, it is one button — because for most people the only question is "on or
  * off", and a race that opens a mixer at you is a race nobody watches. Open, it
- * adds a genre selector and four mix sliders because those layers genuinely
+ * adds the choice of music and four mix sliders because those layers genuinely
  * want different levels depending on where the video is going: music down for
  * a classroom, crowd up for a highlight reel.
  *
@@ -100,21 +101,17 @@ export function AudioPanel({
           </div>
           <div className="mb-2.5 space-y-2.5 roomy:hidden">{extra}</div>
           <label className="mb-2.5 flex items-center gap-2">
-            <span className="u-label w-[76px] shrink-0 tracking-[0.1em]">{t('audio.genre')}</span>
+            <span className="u-label w-[76px] shrink-0 tracking-[0.1em]">{t('audio.theme')}</span>
             <select
-              id="audio-genre"
-              value={settings.genre}
+              id="audio-theme"
+              value={settings.theme}
               onChange={(event) => {
-                if (isMusicGenre(event.target.value)) set({ genre: event.target.value });
+                if (isThemeChoice(event.target.value)) set({ theme: event.target.value });
               }}
               className="min-h-10 min-w-0 flex-1 border border-(--color-rule) bg-(--color-ink) px-2 text-(--color-bone)"
               style={{ fontSize: '16px' }}
             >
-              {MUSIC_GENRES.map((genre) => (
-                <option key={genre} value={genre}>
-                  {genreLabel(genre, t)}
-                </option>
-              ))}
+              <ThemeOptions t={t} />
             </select>
           </label>
           <Slider
@@ -140,25 +137,6 @@ export function AudioPanel({
       )}
     </>
   );
-}
-
-function genreLabel(genre: MusicGenre, t: Translate): string {
-  switch (genre) {
-    case 'dnb':
-      return t('audio.genre.dnb');
-    case 'kids':
-      return t('audio.genre.kids');
-    case 'rock':
-      return t('audio.genre.rock');
-    case 'arcade':
-      return t('audio.genre.arcade');
-    case 'electronic':
-      return t('audio.genre.electronic');
-    case 'orchestral':
-      return t('audio.genre.orchestral');
-    case 'latin':
-      return t('audio.genre.latin');
-  }
 }
 
 function Slider({

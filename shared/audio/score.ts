@@ -32,6 +32,7 @@
  * match, ships as a few kilobytes of arithmetic instead of megabytes of audio,
  * and is deterministic for free.
  */
+import { planTheme, THEMES, type Rolling, type ThemeName, type ThemePlan } from './themes.ts';
 import type { WildCall } from './wildScore.ts';
 import { COUNTDOWN, type SimEvent, type SimSummary, type TensionSample } from '../sim.ts';
 import { hasPodium, INTRO, PODIUM } from '../ceremony.ts';
@@ -247,6 +248,9 @@ export interface Score {
   crowd: CrowdSwell[];
   /** Animal calls, only in the worlds that have them. */
   wild?: WildCall[];
+  /** The world's own music. While it plays, `music` stays silent. */
+  theme?: ThemePlan;
+  rolling?: Rolling;
 }
 
 /**
@@ -285,6 +289,10 @@ export interface ScoreOptions {
    * the spec's seed, which is what makes a shared link sound identical.
    */
   seed?: string;
+  /** The piece to play. Without it the score is only its notes. */
+  theme?: ThemeName;
+  /** Speed of the front of the race, from `pace()` of its timeline. */
+  pace?: { step: number; samples: number[] };
   /** Explicit user choice. Defaults to drum and bass for saved-setting compatibility. */
   genre?: MusicGenre;
   /** Seconds of introduction before the countdown. The race's own music is the same with or without it. */
@@ -304,7 +312,7 @@ export function buildScore(
   options: ScoreOptions = {},
 ): Score {
   const seed = options.seed ?? spec.seed;
-  const genre = options.genre ?? DEFAULT_MUSIC_GENRE;
+  const genre = options.genre ?? (options.theme ? THEMES[options.theme].fallback : DEFAULT_MUSIC_GENRE);
   const grid = musicGrid(genre);
   const rng = stream(seed, `${COSMETIC.music}:${genre}`);
   const duration = summary.videoDuration;
@@ -339,7 +347,9 @@ export function buildScore(
     sfx.sort(inOrder);
   }
 
-  return { seed, genre, duration: duration + lead, bpm: grid.bpm, dropAt: COUNTDOWN + lead, music, sfx, crowd };
+  const score: Score = { seed, genre, duration: duration + lead, bpm: grid.bpm, dropAt: COUNTDOWN + lead, music, sfx, crowd };
+  if (options.theme) score.theme = planTheme(options.theme, summary, podium, lead);
+  return score;
 }
 
 // ---------------------------------------------------------------- before and after

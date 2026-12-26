@@ -2,8 +2,9 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
 import { BRAND } from '@shared/brand.ts';
-import { simulateRace as simulate, buildRaceScore as buildScore, RaceGenerationError } from '@shared/publicRace.ts';
-import { isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
+import { simulateRace as simulate, buildRaceScore, RaceGenerationError, type PublicRaceSpec } from '@shared/publicRace.ts';
+import type { Score } from '@shared/audio/score.ts';
+import { isThemeChoice, themeFor, themeForSeed, type ThemeChoice } from '@shared/audio/themes.ts';
 import { readRaceLink, writeRaceLink, RaceInputError } from '@shared/raceLink.ts';
 import type { CreateRaceRequest } from '@shared/api.ts';
 
@@ -88,6 +89,10 @@ function saveAutoNext(enabled: boolean): void {
     // works; only persistence is lost.
   }
 }
+
+/** Music, effects and crowd for the race on screen. The scene has already run it; without one it is run here. */
+const raceScore = (spec: PublicRaceSpec, scene: RaceScene | null, choice: ThemeChoice): Score =>
+  buildRaceScore(spec, scene?.timeline?.summary ?? simulate(spec), { theme: themeFor(choice, spec.palette), pace: scene?.timeline?.pace(), lead: scene?.lead });
 
 export function App(): React.ReactElement {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -307,7 +312,7 @@ export function App(): React.ReactElement {
       const summary = scene.timeline!.summary;
       setVideoDuration(summary.videoDuration);
       audioRef.current?.load(
-        buildScore(result.spec, summary, { genre: audioSettingsRef.current.genre, lead: scene.lead }),
+        raceScore(result.spec, scene, audioSettingsRef.current.theme),
       );
 
       // Measure before the lights, not during them: a benchmark that stutters
@@ -338,7 +343,7 @@ export function App(): React.ReactElement {
 
       const url = new URL(window.location.href);
       writeRaceLink(url.searchParams, result.spec);
-      url.searchParams.set('music', audioSettingsRef.current.genre);
+      url.searchParams.set('music', audioSettingsRef.current.theme);
       writeBillboardSearchParams(url.searchParams, nextBillboard);
       writeIntroSearchParam(url.searchParams, introRef.current);
       url.searchParams.delete('r');
@@ -431,11 +436,12 @@ export function App(): React.ReactElement {
     setStatus('creating');
     const params = new URLSearchParams(window.location.search);
     const raceId = params.get('r');
-    const requestedGenre = params.get('music');
+    // Links from before the recorded themes name a style; they get the world's own music.
+    const requestedTheme = params.get('music');
     const requestedBillboard = billboardFromSearchParams(params);
 
-    if (isMusicGenre(requestedGenre)) {
-      const nextSettings = { ...audioSettingsRef.current, genre: requestedGenre };
+    if (isThemeChoice(requestedTheme)) {
+      const nextSettings = { ...audioSettingsRef.current, theme: requestedTheme };
       audioSettingsRef.current = nextSettings;
       setAudioSettings(nextSettings);
       saveSettings(nextSettings);
@@ -555,7 +561,7 @@ export function App(): React.ReactElement {
     const scene = sceneRef.current;
     if (!scene?.timeline || !race || (scene.lead > 0) === introRef.current) return;
     scene.setIntro(introRef.current);
-    audioRef.current?.load(buildScore(race.spec, scene.timeline.summary, { genre: audioSettingsRef.current.genre, lead: scene.lead }));
+    audioRef.current?.load(raceScore(race.spec, scene, audioSettingsRef.current.theme));
   }, [race]);
 
   const newRace = useCallback(
@@ -573,10 +579,8 @@ export function App(): React.ReactElement {
       try {
         const result = await createRace(request);
         if (options.music) {
-          const genre = options.music === 'random'
-            ? musicGenreForSeed(result.spec.seed)
-            : options.music;
-          const nextSettings = { ...audioSettingsRef.current, genre };
+          const theme = options.music === 'random' ? themeForSeed(result.spec.seed) : options.music;
+          const nextSettings = { ...audioSettingsRef.current, theme };
           audioSettingsRef.current = nextSettings;
           setAudioSettings(nextSettings);
           saveSettings(nextSettings);
@@ -628,18 +632,17 @@ export function App(): React.ReactElement {
   const changeAudio = useCallback(
     (next: AudioSettings): void => {
       const wasOff = !audioSettings.enabled;
-      const genreChanged = next.genre !== audioSettings.genre;
+      const themeChanged = next.theme !== audioSettings.theme;
       audioSettingsRef.current = next;
       setAudioSettings(next);
       saveSettings(next);
       const director = audioRef.current;
       if (!director) return;
 
-      if (genreChanged && race) {
-        const summary = sceneRef.current?.timeline?.summary ?? simulate(race.spec);
-        director.load(buildScore(race.spec, summary, { genre: next.genre, lead: sceneRef.current?.lead }));
+      if (themeChanged && race) {
+        director.load(raceScore(race.spec, sceneRef.current, next.theme));
         const url = new URL(window.location.href);
-        url.searchParams.set('music', next.genre);
+        url.searchParams.set('music', next.theme);
         window.history.replaceState(null, '', url);
       }
 
@@ -649,7 +652,7 @@ export function App(): React.ReactElement {
           // Join the race already in progress rather than starting the score
           // from the top: the scene's clock is the score's clock.
           const scene = sceneRef.current;
-          if (ready && (wasOff || genreChanged) && scene?.sim && !scene.snapshot()?.settled) {
+          if (ready && (wasOff || themeChanged) && scene?.sim && !scene.snapshot()?.settled) {
             director.start(scene.clock + scene.lead);
           }
         });
@@ -657,7 +660,7 @@ export function App(): React.ReactElement {
         director.setSettings(next);
       }
     },
-    [audioSettings.enabled, audioSettings.genre, race],
+    [audioSettings.enabled, audioSettings.theme, race],
   );
 
   /** Joins the race in progress: the scene's clock is the score's clock. */
@@ -730,7 +733,7 @@ export function App(): React.ReactElement {
     if (!race) return;
     const url = new URL(window.location.pathname, window.location.origin);
     writeRaceLink(url.searchParams, race.spec);
-    url.searchParams.set('music', audioSettingsRef.current.genre);
+    url.searchParams.set('music', audioSettingsRef.current.theme);
     writeBillboardSearchParams(url.searchParams, billboard);
     writeIntroSearchParam(url.searchParams, intro);
     void navigator.clipboard?.writeText(url.toString()).then(
@@ -807,7 +810,7 @@ export function App(): React.ReactElement {
           // browsers in the wild have `VideoEncoder` but not `AudioEncoder`.
           audioWanted: exportAudio,
           audio: result.hasAudio,
-          genre: audioSettings.genre,
+          theme: audioSettings.theme,
           // The promise on the button, alongside what actually happened. This
           // pair is the only way to find out whether the cost model is honest
           // on hardware we do not own.
@@ -1073,7 +1076,7 @@ export function App(): React.ReactElement {
                 )}
                 {panel === 'setup' && (
                   <RaceSetupPanel
-                    currentGenre={audioSettings.genre}
+                    currentTheme={audioSettings.theme}
                     currentIntro={intro}
                     onStart={startConfiguredRace}
                     onClose={closePanel}

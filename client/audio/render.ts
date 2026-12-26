@@ -13,6 +13,7 @@
 import type { Score } from '@shared/audio/score.ts';
 import { makeYield } from '../lib/yield.ts';
 import { applyMix, createBuses, scheduleCrowd, scheduleScore, type Mix } from './synth.ts';
+import { loadRecordings, scheduleRolling, scheduleTheme } from './themes.ts';
 
 /** 48 kHz, because that is what AAC in MP4 wants and what every encoder takes. */
 export const AUDIO_SAMPLE_RATE = 48000;
@@ -63,6 +64,7 @@ export async function pickAudioConfig(): Promise<AudioTrackConfig | null> {
  * that would otherwise allocate tens of thousands of nodes on a phone.
  */
 export async function renderScore(score: Score, mix: Mix): Promise<AudioBuffer> {
+  const recordings = await loadRecordings(score);
   const length = Math.max(1, Math.ceil(score.duration * AUDIO_SAMPLE_RATE));
   const ctx = new OfflineAudioContext({
     numberOfChannels: AUDIO_CHANNELS,
@@ -74,7 +76,10 @@ export async function renderScore(score: Score, mix: Mix): Promise<AudioBuffer> 
   applyMix(buses, mix);
   // The whole score in one window. Live playback tiles it; here there is no
   // reason not to hand it over at once.
-  scheduleScore(ctx, buses, score, 0, { from: 0, to: score.duration });
+  const recorded = score.theme && recordings.theme;
+  if (score.theme && recordings.theme) scheduleTheme(ctx, buses, score.theme, recordings.theme, 0, 0);
+  if (score.rolling && recordings.rolling) scheduleRolling(ctx, buses, score.rolling, recordings.rolling, 0, 0);
+  scheduleScore(ctx, buses, score, 0, { from: 0, to: score.duration }, { music: !recorded, sfx: true });
   scheduleCrowd(ctx, buses, score.crowd, 0, score.duration);
 
   return ctx.startRendering();

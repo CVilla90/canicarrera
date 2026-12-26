@@ -17,6 +17,7 @@ const STRIDE = 8; // localS, lateral, quaternion xyzw, speed, common ranking pro
 const CAMERA_STRIDE = 7;
 import { buildGraphSplitShot, graphSplitCamera, type GraphSplitShot, type GraphCompositionTrace } from '@shared/graphComposition.ts';
 import type { CameraPlan } from './CameraDirector.ts';
+import { leading, paceOf } from './PresentationTimeline.ts';
 export type GraphPresentationSummary = GraphRaceSummary;
 
 export function graphPresentationSample(spec: GraphRaceSpec) {
@@ -122,6 +123,14 @@ export class GraphPresentationTimeline {
     this.firstFinishTime = sim.events.find(e => e.kind === 'finish')?.t ?? Infinity;
     this.crossings = new Map(this.ids.map(id => [id, sim.events.filter(e => e.marbleId === id && (e.kind === 'route-enter' || e.kind === 'merge'))]));
     this.splitShot = buildGraphSplitShot(this.graph, this.compositionTrace());
+  }
+
+  /** Speed of the three fastest, against the fastest moment of the race. What the rolling sound follows. */
+  pace(step = .25): { step: number; samples: number[] } {
+    const count = this.ids.length, every = Math.round(step / PHYSICS.dt), speeds: number[] = [];
+    for (let tick = every; tick < this.ticks; tick += every)
+      speeds.push(leading(Array.from({ length: count }, (_, row) => this.poses[(tick * count + row) * STRIDE + 6])));
+    return paceOf(speeds, step);
   }
 
   compositionTrace(): GraphCompositionTrace {

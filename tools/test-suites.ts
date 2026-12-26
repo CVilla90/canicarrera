@@ -2,6 +2,7 @@
 import { testApex } from './test-apex.ts';
 import { testOvertaking } from './test-overtaking.ts';
 import { testCeremony } from './test-ceremony.ts';
+import { testThemes } from './test-themes.ts';
 import { testRailway } from './test-railway.ts';
 import { testLogMagma } from './test-log-magma.ts';
 import { testMagmaMascots } from './test-magma-mascots.ts';
@@ -25,6 +26,7 @@ export const SUITES: readonly { name: string; run: (check: Check) => void | Prom
   { name: 'apex', run: testApex },
   { name: 'overtaking', run: testOvertaking },
   { name: 'ceremony', run: testCeremony },
+  { name: 'themes', run: testThemes },
   { name: 'railway', run: testRailway },
   { name: 'magma-mascots', run: testMagmaMascots },
   { name: 'log-magma', run: testLogMagma },

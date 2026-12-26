@@ -19,12 +19,9 @@
  * The whole score is precomputed, which is what makes the anchor trivial: one
  * `t0` mapping score time to context time, established when playback starts.
  */
-import {
-  DEFAULT_MUSIC_GENRE,
-  isMusicGenre,
-  type MusicGenre,
-  type Score,
-} from '@shared/audio/score.ts';
+import type { Score } from '@shared/audio/score.ts';
+import { isThemeChoice, type ThemeChoice } from '@shared/audio/themes.ts';
+import { loadRecordings, scheduleRolling, scheduleTheme, type Recordings } from './themes.ts';
 import {
   applyMix,
   createBuses,
@@ -45,13 +42,13 @@ const START_LATENCY = 0.08;
 export interface AudioSettings extends Mix {
   /** Master switch. When false no context is created at all. */
   enabled: boolean;
-  /** Deterministic arrangement and synthesis profile. */
-  genre: MusicGenre;
+  /** Which piece plays: the world's own, or always the same one. */
+  theme: ThemeChoice;
 }
 
 export const DEFAULT_SETTINGS: AudioSettings = {
   enabled: false,
-  genre: DEFAULT_MUSIC_GENRE,
+  theme: 'mapa',
   ...DEFAULT_MIX,
 };
 
@@ -64,7 +61,7 @@ export function loadSettings(): AudioSettings {
     const parsed = JSON.parse(raw) as Partial<AudioSettings>;
     return {
       enabled: parsed.enabled === true,
-      genre: isMusicGenre(parsed.genre) ? parsed.genre : DEFAULT_MUSIC_GENRE,
+      theme: isThemeChoice(parsed.theme) ? parsed.theme : 'mapa',
       master: clamp01(parsed.master, DEFAULT_MIX.master),
       music: clamp01(parsed.music, DEFAULT_MIX.music),
       sfx: clamp01(parsed.sfx, DEFAULT_MIX.sfx),
@@ -96,7 +93,12 @@ export class AudioDirector {
   private ctx: AudioContext | null = null;
   private buses: AudioBuses | null = null;
   private score: Score | null = null;
-  private crowdSources: AudioBufferSourceNode[] = [];
+  /** Long sounds, already handed over whole: they have to be stopped by hand. */
+  private sources: AudioBufferSourceNode[] = [];
+  /** The recorded music of this score: still loading, or settled with what could be had. */
+  private recordings: Recordings | null = null;
+  /** The recordings are playing, or are known to be missing. */
+  private joined = false;
   private timer: ReturnType<typeof setInterval> | null = null;
   /** Context time at which score time zero happens. */
   private t0 = 0;
@@ -153,12 +155,42 @@ export class AudioDirector {
     this.settings = { ...settings };
     if (this.buses) applyMix(this.buses, this.settings);
     if (!settings.enabled) this.stop();
+    else this.fetch();
   }
 
   /** Swaps in a new race. Always stops whatever was playing first. */
   load(score: Score | null): void {
     this.stop();
     this.score = score;
+    this.recordings = null;
+    if (this.settings.enabled) this.fetch();
+  }
+
+  /** Brings the recordings of this score, only for people who have the sound on. */
+  private fetch(): void {
+    const score = this.score;
+    if (!score || this.recordings || this.fetching === score) return;
+    this.fetching = score;
+    void loadRecordings(score).then((recordings) => {
+      if (this.score !== score) return;
+      this.recordings = recordings;
+      if (this.playing && !this.joined && this.ctx) this.join(this.ctx.currentTime - this.t0 + START_LATENCY);
+    });
+  }
+  private fetching: Score | null = null;
+
+  /** Recorded music comes in where the race is by now, even if it took a moment to arrive. */
+  private join(scoreTime: number): void {
+    const { ctx, buses, score, recordings } = this;
+    if (!ctx || !buses || !score || !recordings) return;
+    this.joined = true;
+    if (score.theme && recordings.theme) this.sources.push(...scheduleTheme(ctx, buses, score.theme, recordings.theme, this.t0, scoreTime));
+    if (score.rolling && recordings.rolling) this.sources.push(...scheduleRolling(ctx, buses, score.rolling, recordings.rolling, this.t0, scoreTime));
+  }
+
+  /** The synthesiser plays the notes only when the recorded music could not be had. */
+  private get notes(): boolean {
+    return !this.score?.theme || (this.recordings !== null && !this.recordings.theme);
   }
 
   /**
@@ -180,13 +212,16 @@ export class AudioDirector {
     this.t0 = this.ctx.currentTime + START_LATENCY - scoreTime;
     this.scheduledTo = scoreTime;
     this.playing = true;
-    this.crowdSources = scheduleCrowd(
+    this.sources = scheduleCrowd(
       this.ctx,
       this.buses,
       this.score.crowd.filter((swell) => swell.t + swell.dur >= scoreTime),
       this.t0,
       this.score.duration,
     );
+    this.joined = false;
+    this.fetch();
+    this.join(scoreTime);
     this.pump();
     this.timer = setInterval(() => this.pump(), TICK_MS);
   }
@@ -210,14 +245,14 @@ export class AudioDirector {
       clearInterval(this.timer);
       this.timer = null;
     }
-    for (const source of this.crowdSources) {
+    for (const source of this.sources) {
       try {
         source.stop();
       } catch {
         // Already stopped.
       }
     }
-    this.crowdSources = [];
+    this.sources = [];
     if (this.ctx && this.buses) {
       this.buses.master.disconnect();
       this.buses = createBuses(this.ctx, this.ctx.destination);
@@ -235,7 +270,7 @@ export class AudioDirector {
     const horizon = ctx.currentTime - this.t0 + LOOKAHEAD;
     if (horizon <= this.scheduledTo) return;
 
-    scheduleScore(ctx, buses, score, this.t0, { from: this.scheduledTo, to: horizon });
+    scheduleScore(ctx, buses, score, this.t0, { from: this.scheduledTo, to: horizon }, { music: this.notes, sfx: true });
     this.scheduledTo = horizon;
 
     if (this.scheduledTo >= score.duration) {

@@ -14,12 +14,13 @@
  * cannot record live output. Writing two schedulers would be the same mistake
  * with extra steps — they would drift apart the first time either was edited.
  *
- * ## No samples, no assets, no network
+ * ## No samples
  *
- * Every sound here is oscillators, filtered noise and gain envelopes. The bundle
- * grows by a few kilobytes rather than several megabytes, nothing can 404 in
- * front of a user, and — the reason that matters commercially — there is no
- * recording for YouTube's Content ID to match against.
+ * Every sound here is oscillators, filtered noise and gain envelopes. The music
+ * people normally hear is recorded (`themes.ts`), but it was calculated the same
+ * way by `tools/music`: there is no recording of anybody's for YouTube's Content
+ * ID to match against. The notes played here are what is left when the network
+ * does not deliver it, so a race is never silent.
  */
 import { WILD_SECONDS, type WildCall } from '@shared/audio/wildScore.ts';
 import {

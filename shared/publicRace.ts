@@ -1,4 +1,5 @@
 /** Public race variants. A graph is never treated as a single spline. */
+import { THEMES, themeOf } from './audio/themes.ts';
 import { caveEntry, wildCalls } from './audio/wildScore.ts';
 import { isSplitGenerator, type ArchetypeName, type GeneratorVersion, type PaletteName, type RaceSpec, type SplitGenerator } from './spec.ts';
 import { evenField, generateSpec } from './generator.ts';
@@ -85,6 +86,12 @@ export function createSimulation(spec:PublicRaceSpec) {
   return isGraphRace(spec)?createGraphSim(spec):createRaceSim(spec);
 }
 export function buildRaceScore(spec:PublicRaceSpec, summary:PublicRaceSummary, options:ScoreOptions={}) {
+  const score=raceNotes(spec,summary,options);
+  // The ground is the world's, whatever music was chosen.
+  if(options.pace)score.rolling={ground:THEMES[themeOf(spec.palette)].ground,step:options.pace.step,pace:options.pace.samples,from:options.lead??0};
+  return score;
+}
+function raceNotes(spec:PublicRaceSpec, summary:PublicRaceSummary, options:ScoreOptions) {
   if(isGraphRace(spec)) {
     if(!('overtakes' in summary))throw Error('Graph score needs graph observation');
     const score=buildGraphScore(spec,summary,options);

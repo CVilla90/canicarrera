@@ -1,6 +1,8 @@
 import { useState } from 'react';
 
-import type { MusicGenre } from '@shared/audio/score.ts';
+import type { ThemeChoice } from '@shared/audio/themes.ts';
+import { ThemeOptions } from './ThemeOptions.tsx';
+import { WORLDS } from './worlds.ts';
 import type { PaletteName } from '@shared/spec.ts';
 import type { PublicArchetypeName } from '@shared/publicRace.ts';
 import {
@@ -10,7 +12,7 @@ import {
   normaliseBillboard,
   type BillboardConfig,
 } from '../billboard.ts';
-import type { StringKey, Translate } from '../i18n.ts';
+import type { Translate } from '../i18n.ts';
 import { Icon } from './Icons.tsx';
 import { Panel } from './Panel.tsx';
 import { Switch } from './Switch.tsx';
@@ -24,18 +26,7 @@ export interface RaceSetupSelection {
   intro: boolean;
 }
 
-export type MusicChoice = MusicGenre | 'random';
-
-/** Every world the setup offers. The pictures are frames of the real maps. */
-const WORLDS: readonly { id: PaletteName; name: StringKey }[] = [
-  { id: 'space', name: 'setup.world.space' },
-  { id: 'selvaoscura', name: 'setup.world.selvaoscura' },
-  { id: 'jungla', name: 'setup.world.jungla' },
-  { id: 'desierto', name: 'setup.world.desierto' },
-  { id: 'glaciar', name: 'setup.world.glaciar' },
-  { id: 'magma', name: 'setup.world.magma' },
-  { id: 'grandprix', name: 'setup.world.grandPrix' },
-];
+export type MusicChoice = ThemeChoice | 'random';
 
 /**
  * Manual race setup stays deliberately small: these are constraints the
@@ -44,13 +35,13 @@ const WORLDS: readonly { id: PaletteName; name: StringKey }[] = [
  * so the setup never promises behavior that generation cannot deliver.
  */
 export function RaceSetupPanel({
-  currentGenre,
+  currentTheme,
   currentIntro,
   onStart,
   onClose,
   t,
 }: {
-  currentGenre: MusicGenre;
+  currentTheme: ThemeChoice;
   currentIntro: boolean;
   onStart: (selection: RaceSetupSelection) => void;
   onClose: () => void;
@@ -59,7 +50,7 @@ export function RaceSetupPanel({
   const [palette, setPalette] = useState<PaletteName | ''>('');
   const [archetype, setArchetype] = useState<PublicArchetypeName | ''>('');
   const [trackChosen, setTrackChosen] = useState(false);
-  const [music, setMusic] = useState<MusicChoice>(currentGenre);
+  const [music, setMusic] = useState<MusicChoice>(currentTheme);
   const [intro, setIntro] = useState(currentIntro);
   const [billboardEnabled, setBillboardEnabled] = useState(false);
   const [billboardText, setBillboardText] = useState<string>(DEFAULT_BILLBOARD.text);
@@ -141,16 +132,8 @@ export function RaceSetupPanel({
           value={music}
           onChange={(value) => setMusic(value as MusicChoice)}
         >
+          <ThemeOptions t={t} />
           <option value="random">{t('setup.random')}</option>
-          <optgroup label={t('setup.available')}>
-            <option value="dnb">{t('audio.genre.dnb')}</option>
-            <option value="rock">{t('audio.genre.rock')}</option>
-            <option value="kids">{t('audio.genre.kids')}</option>
-            <option value="arcade">{t('audio.genre.arcade')}</option>
-            <option value="electronic">{t('audio.genre.electronic')}</option>
-            <option value="orchestral">{t('audio.genre.orchestral')}</option>
-            <option value="latin">{t('audio.genre.latin')}</option>
-          </optgroup>
         </SetupSelect>
 
         <section className="flex items-center justify-between gap-4 border border-(--color-rule) bg-black/15 px-3 py-3 sm:col-span-2">

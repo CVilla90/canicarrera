@@ -4,7 +4,7 @@ import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 export async function checkApexLifecycle(page,browser,directory,helpers) {
-  const {evaluate,waitFor,delay,runUiExport,quality,audio,genreControl,serverUrl,rounds=8}=helpers;
+  const {evaluate,waitFor,delay,runUiExport,quality,audio,themeControl,serverUrl,rounds=8}=helpers;
   const report={checks:[],rounds:[],performance:[],exports:[],errors:[]};
   const save=()=>writeFile(join(directory,'lifecycle.json'),JSON.stringify(report,null,2));
   const pass=async name=>{report.checks.push(name);console.log(`  Lifecycle ok: ${name}`);await save();};
@@ -125,7 +125,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     await evaluate(page,'window.__canicarrera.onSnapshot=window.__lifecycleSnapshot;window.__canicarrera.start()');
     const secondDir=join(directory,'second-export');await mkdir(secondDir,{recursive:true});
     await browser.call('Browser.setDownloadBehavior',{behavior:'allow',downloadPath:secondDir,eventsEnabled:true});
-    report.exports.push(await runUiExport(page,{quality,audio,genreControl,downloadDir:secondDir,seed:original.spec.seed,timeoutMs:900000}));
+    report.exports.push(await runUiExport(page,{quality,audio,themeControl,downloadDir:secondDir,seed:original.spec.seed,timeoutMs:900000}));
     await writeFile(join(secondDir,'export-recovery.json'),JSON.stringify({spec:original.spec,quality,file:report.exports[0].file},null,2));
     await gc();report.afterSecondExport=await snapshot();
     assert.equal(report.afterSecondExport.exporting,false);assert.equal(report.afterSecondExport.width,1280);assert.equal(report.afterSecondExport.height,720);assert.equal(report.afterSecondExport.cameraChildren,2);assert.deepEqual(report.afterSecondExport.cameraObjects,report.rounds[1].cameraObjects);
@@ -136,7 +136,7 @@ export async function checkApexLifecycle(page,browser,directory,helpers) {
     noMore(report.afterExportReload.memory,report.rounds[1].memory,'Reload after exports');
     noMore(report.afterExportReload.resources.gpu,report.rounds[1].resources.gpu,'Full-course/export resources were not released on replacement');
     await pass('returning to the baseline race after two exports restores the native GPU plateau');
-    const exportOptions={quality,audio:false,genreControl,downloadDir:secondDir,seed:original.spec.seed,timeoutMs:60000};
+    const exportOptions={quality,audio:false,themeControl,downloadDir:secondDir,seed:original.spec.seed,timeoutMs:60000};
     report.recovery=[];
     for(const kind of ['cancel','draw-error','setup-error','context-loss']) {
       await click('^cerrar$|^close$');

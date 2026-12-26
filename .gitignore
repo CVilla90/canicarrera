@@ -8,3 +8,4 @@ data/
 .vite/
 *.mp4
 artifacts/
+__pycache__/
