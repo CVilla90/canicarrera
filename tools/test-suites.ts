@@ -19,6 +19,7 @@ import { testPresentation } from './test-presentation.ts';
 import { testJungle } from './test-jungle.ts';
 import { testDarkForest } from './test-dark-forest.ts';
 import { testGraphicsTiers } from './test-graphics-tiers.ts';
+import { testLife } from './test-life.ts';
 import { testExportLifecycle } from './test-export-lifecycle.ts';
 
 export type Check = (name: string, condition: boolean, detail?: string) => void;
@@ -29,6 +30,7 @@ export const SUITES: readonly { name: string; run: (check: Check) => void | Prom
   { name: 'themes', run: testThemes },
   { name: 'railway', run: testRailway },
   { name: 'magma-mascots', run: testMagmaMascots },
+  { name: 'life', run: testLife },
   { name: 'log-magma', run: testLogMagma },
   { name: 'waterfall-camera', run: testWaterfallCamera },
   { name: 'track-graph', run: testTrackGraph },

@@ -59,6 +59,8 @@ const SURFACES = {
     cliff: { ...ROCK, tint: 0x6f6a58 }, patches: [0x77693a, 0x2c5526] },
   dunes: { photo: 'sand', metres: 7, hue: .25, relief: 1.1, grain: 7, bump: .01,
     steep: .86, strata: .42, cliff: { ...ROCK, metres: 8, tint: 0xb0703f }, patches: [0xd9ab6c, 0xa9743f] },
+  // A dune is sand all the way: its steep side is not a cliff.
+  drift: { photo: 'sand', metres: 7, hue: .22, relief: 1.1, grain: 7, bump: .01 },
   snowfield: { photo: 'snow', metres: 11, hue: .1, relief: .7, grain: 5, bump: .007,
     steep: .68, cliff: { ...ROCK, hue: .05, tint: 0x8698a8 }, patches: [0xc3dcec, 0x8fb4cc] },
   ash: { ...ROCK, metres: 7, hue: .1, grain: 3.8, bump: .02,
@@ -248,7 +250,8 @@ function surfaceFor(name: string, world: PaletteName): SurfaceKey | undefined {
   if (/^road-edge:/.test(name)) return ({ jungla: 'wood', grandprix: 'asphalt', desierto: 'packedSand', glaciar: 'packedSnow', magma: 'stone' } as Partial<Record<PaletteName, SurfaceKey>>)[world];
   if (/magma-rock|magma-surface-channel|fork-rock-shell/.test(name)) return 'stone';
   if (/glaciar-surface-channel/.test(name)) return 'packedSnow';
-  if (/graph-props-dunes|scenery-dunes/.test(name)) return 'dunes';
+  if (/graph-props-dunes|scenery-dunes/.test(name)) return 'drift';
+  if (/^life-crag/.test(name)) return 'stone';
   if (/-with-passage/.test(name)) return GROUND[world]; // grown over by whatever covers the land
   if (/mountain-with-passage|ridge-with-passage|volcano-crater-\d|mine-interior|ruin-|props-basalt|scenery-basalt|cliff|bank-stones|scenery-stone/.test(name)) return 'stone';
   return undefined;
@@ -261,7 +264,7 @@ export function improveSceneSurfaces(root: Object3D, world: PaletteName): void {
     const key = surfaceFor(object.name, world);
     if (!key) return;
     for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
-      if (material instanceof MeshStandardMaterial && !material.transparent && (!material.vertexColors || /^(gp|dark)-/.test(object.name))) detail(material, key);
+      if (material instanceof MeshStandardMaterial && !material.transparent && (!material.vertexColors || /^(gp|dark|life-crag)-/.test(object.name))) detail(material, key);
     }
   });
 }

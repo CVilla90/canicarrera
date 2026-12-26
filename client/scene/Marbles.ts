@@ -110,6 +110,13 @@ export class MarbleSet {
     }
     this.syncShadow();
   }
+  /** 0 dry, 1 dripping: water makes them darker, smoother and sharper in their reflections. */
+  setWet(wet:number):void {
+    if(Math.abs(wet-this.wet)<.004)return;this.wet=wet;
+    for(const mesh of this.meshes){const m=mesh.material as MeshPhysicalMaterial,dry=m.userData.dry??={roughness:m.roughness,clearcoat:m.clearcoat,coat:m.clearcoatRoughness,env:m.envMapIntensity};
+      m.roughness=dry.roughness*(1-.62*wet);m.color.setScalar(1-.16*wet);m.envMapIntensity=dry.env*(1+.55*wet);if(dry.clearcoat!==undefined){m.clearcoat=dry.clearcoat+(1-dry.clearcoat)*wet;m.clearcoatRoughness=dry.coat*(1-.8*wet);}}
+  }
+  private wet=0;
   /** Off the track, on a podium or in the introduction, there is no road to darken. */
   setGrounded(grounded:boolean):void {if(grounded===this.grounded)return;this.grounded=grounded;this.syncShadow();}
   /** Roads always show it. In a bowl it steps aside once High computes the real thing. */
@@ -141,6 +148,7 @@ export class MarbleSet {
       this.maps=this.spec.marbles.map(m=>patternMap(this.spec.seed,m,preset.id==='ligero'?256:512));
     }
     this.meshes.forEach((mesh,i)=>{(mesh.material as MeshStandardMaterial).dispose();mesh.material=this.material(i,preset);mesh.geometry=this.geometry;});
+    const wet=this.wet;this.wet=0;this.setWet(wet);
     oldGeometry.dispose();this.preset=preset;this.syncShadow();
   }
   private disposeMaps():void {this.maps.forEach(m=>{m.color.dispose();m.surface.dispose();});}

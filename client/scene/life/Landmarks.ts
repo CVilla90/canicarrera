@@ -10,7 +10,7 @@ export function extentOf(site: Site): Extent {
   return { x: (a + b) / 2, z: (c + d) / 2, low: Math.min(low, site.groundAt((a + b) / 2, (c + d) / 2)), reach: Math.hypot(b - a, d - c) / 2 };
 }
 
-export interface Peak { angle: number; far: number; wide: number; tall: number; /** Height (0 to 1) of a point: `u` around, `r` out from the middle, 0 to 1. */ shape: (u: number, r: number) => number; paint: (u: number, r: number, h: number, c: Color, slope: number) => void }
+export interface Peak { angle: number; far: number; wide: number; tall: number; /** Height (0 to 1) of a point: `u` around, `r` out from the middle, 0 to 1. */ shape: (u: number, r: number) => number; /** Pushes the outline in and out: 1 is a circle. */ outline?: (u: number, r: number) => number; paint: (u: number, r: number, h: number, c: Color, slope: number) => void }
 /**
  * Mountains behind the fog, where the terrain ends. Real shapes, lit once here from the
  * world's sun and faded towards the sky by hand, all in one draw.
@@ -19,7 +19,7 @@ export function horizon(site: Site, at: Extent, peaks: readonly Peak[], sun: Vec
   const position: number[] = [], color: number[] = [], index: number[] = [], sides = [28, 48, 72][site.detail], rows = [7, 12, 18][site.detail], c = new Color(), light = sun.clone().normalize();
   for (const peak of peaks) {
     const x0 = at.x + Math.cos(peak.angle) * peak.far, z0 = at.z + Math.sin(peak.angle) * peak.far, first = position.length / 3, y0 = at.low - 26, grid: Vector3[] = [];
-    for (let j = 0; j <= rows; j++) for (let i = 0; i <= sides; i++) { const u = i / sides, r = j / rows; grid.push(new Vector3(x0 + Math.cos(u * 6.28318) * r * peak.wide, y0 + peak.tall * peak.shape(u % 1, r), z0 + Math.sin(u * 6.28318) * r * peak.wide)); }
+    for (let j = 0; j <= rows; j++) for (let i = 0; i <= sides; i++) { const u = i / sides, r = j / rows, w = r * peak.wide * (peak.outline?.(u % 1, r) ?? 1); grid.push(new Vector3(x0 + Math.cos(u * 6.28318) * w, y0 + peak.tall * peak.shape(u % 1, r), z0 + Math.sin(u * 6.28318) * w)); }
     const e1 = new Vector3(), e2 = new Vector3(), n = new Vector3(), w = sides + 1;
     grid.forEach((p, k) => {
       const i = k % w, j = Math.floor(k / w), right = grid[j * w + (i + 1) % sides], left = grid[j * w + (i + sides - 1) % sides], out = grid[Math.min(rows, j + 1) * w + i], inn = grid[Math.max(0, j - 1) * w + i]; e1.copy(right).sub(left); e2.copy(out).sub(inn); n.crossVectors(e1, e2).normalize(); if (n.y < 0) n.negate(); if (!j) n.set(0, 1, 0);
@@ -28,10 +28,11 @@ export function horizon(site: Site, at: Extent, peaks: readonly Peak[], sun: Vec
     for (let j = 0; j < rows; j++) for (let i = 0; i < sides; i++) { const k = first + j * w + i; index.push(k, k + 1, k + w, k + 1, k + w + 1, k + w); }
   }
   const g = new BufferGeometry(); g.setAttribute('position', new BufferAttribute(new Float32Array(position), 3)); g.setAttribute('color', new BufferAttribute(new Float32Array(color), 3)); g.setIndex(index);
-  const veil = { value: air.clone() }, dim = { value: 1 }, mesh = new Mesh(g, new ShaderMaterial({ side: 2, fog: false, uniforms: { uAir: veil, uDim: dim, uLow: { value: at.low } }, vertexShader: 'attribute vec3 color; varying vec3 vTone; varying float vHigh; void main() { vTone = color; vHigh = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
+  const veil = { value: air.clone() }, haze2 = { value: 0 }, mesh = new Mesh(g, new ShaderMaterial({ side: 2, fog: false, uniforms: { uAir: veil, uHaze: haze2, uLow: { value: at.low } }, vertexShader: 'attribute vec3 color; varying vec3 vTone; varying float vHigh; void main() { vTone = color; vHigh = position.y; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     // The foot of a far mountain is always lost in the air.
-    fragmentShader: 'varying vec3 vTone; varying float vHigh; uniform vec3 uAir; uniform float uDim, uLow; void main() { gl_FragColor = vec4(mix(uAir, vTone, smoothstep(uLow - 14., uLow + 34., vHigh)) * uDim, 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
-  mesh.name = `life-horizon-${name}`; mesh.frustumCulled = false; mesh.renderOrder = -.5; mesh.raycast = () => {}; mesh.userData.dim = dim; mesh.userData.air = veil; return mesh;
+    fragmentShader: 'varying vec3 vTone; varying float vHigh; uniform vec3 uAir; uniform float uHaze, uLow; void main() { gl_FragColor = vec4(mix(uAir, vTone, smoothstep(uLow - 14., uLow + 34., vHigh) * (1. - uHaze)), 1.);\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n}' }));
+  mesh.name = `life-horizon-${name}`; mesh.frustumCulled = false; mesh.renderOrder = -.5; mesh.raycast = () => {}; /** The weather's air: its colour, and how much of it stands before the mountains. */
+  mesh.userData.weather = (tone: Color, amount: number): void => { veil.value.copy(tone); haze2.value = amount; }; return mesh;
 }
 /** Bumps around a mountain: the same everywhere for the same numbers. */
 export const ridges = (u: number, seed: number, count = 7): number => .5 + .5 * Math.sin(u * 6.28318 * count + seed) * (.6 + .4 * Math.sin(u * 6.28318 * (count * 2 + 1) + seed * 2.3)) ;

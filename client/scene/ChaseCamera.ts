@@ -156,6 +156,8 @@ export class ChaseCamera {
         .addScaledVector(new Vector3(f.forward.x,f.forward.y,f.forward.z),-Math.max(0,-s));
       this.tmpVec.copy(this.marbles[leader.id].position);
       if(second&&gap<10)this.tmpVec.lerp(this.marbles[second.id].position,.42);
+      // Looks past the leader, so that a level road leaves room for the sky and whatever flies in it.
+      if(!portrait)this.tmpVec.addScaledVector(new Vector3(f.forward.x,f.forward.y,f.forward.z),2.6*settled).addScaledVector(new Vector3(f.up.x,f.up.y,f.up.z),.75*settled);
     }
     const k=1-Math.pow(.0015,dt);
     this.camera.position.lerp(this.camTarget,k);this.camLook.lerp(this.tmpVec,k);

@@ -286,16 +286,17 @@ function shardGeometry(detail: Detail): BufferGeometry {
 }
 
 /** Wind-cut sandstone: soft on top, layered down the sides, inside the original half-ball. */
+/** A dune: a long slope up the wind, a sharp winding crest and a steep slip behind it. Never leaves the unit ball. */
 function duneGeometry(detail: Detail): BufferGeometry {
-  const g = detail === 2 ? new SphereGeometry(1, 72, 40) : new SphereGeometry(1, 28, 16), rng = stream('dune', 'cosmetic:dune-model:v1');
-  const noise = field(rng), p = g.getAttribute('position'), v = new Vector3();
+  const g = detail === 2 ? new SphereGeometry(1, 72, 40) : new SphereGeometry(1, 36, 20), p = g.getAttribute('position'), v = new Vector3();
   for (let i = 0; i < p.count; i++) {
-    v.fromBufferAttribute(p, i); const side = Math.sqrt(Math.max(0, 1 - v.y * v.y));
-    const gully = noise(v.x * 2.4, v.y * .7, v.z * 2.4), shelf = Math.sin(v.y * 19 + gully * 2.2);
-    const pinch = 1 - side * (.12 + .1 * gully + .045 * shelf);
-    v.x *= pinch; v.z *= pinch; v.y *= 1 - .1 * (1 - side) * (.5 + .5 * noise(v.x * 3, 1, v.z * 3)); p.setXYZ(i, v.x, v.y, v.z);
+    // Drawn in a little, so that its foot can go down into the sand instead of ending in a rim.
+    v.fromBufferAttribute(p, i); const wide = Math.hypot(v.x, v.z), foot = -.62 * Math.pow(wide, 3); p.setX(i, v.x * .78); p.setZ(i, v.z * .78); if (v.y <= 0) { p.setY(i, Math.min(v.y, foot) * .98); continue; }
+    const half = Math.sqrt(Math.max(1e-6, 1 - v.x * v.x)), crest = Math.min(half * .8, .22 + .14 * Math.sin(v.x * 3.4 + .8)), roof = Math.sqrt(Math.max(0, 1 - v.x * v.x - v.z * v.z));
+    const up = v.z < crest ? Math.pow(Math.max(0, (v.z + half) / (crest + half)), 1.35) : Math.max(0, (half - v.z) / Math.max(.02, half - crest));
+    p.setY(i, foot + Math.min(roof, half * .96 * up * (.8 + .2 * Math.cos(v.x * 2.2 + .4))) * (1 - foot) * .8);
   }
-  const flat = mergeSeam(g); return flat;
+  return mergeSeam(g);
 }
 function mergeSeam(g: BufferGeometry): BufferGeometry {
   g.deleteAttribute('uv'); g.deleteAttribute('normal'); const merged = mergeVertices(g, 1e-4); g.dispose(); merged.computeVertexNormals(); return merged; }

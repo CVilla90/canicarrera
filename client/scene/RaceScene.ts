@@ -574,6 +574,7 @@ export class RaceScene {
       covered: [...(world.setPiece ? [world.setPiece.spectatorExclusion] : []), ...(world.water ? [world.water.arcExclusion] : [])],
     }, this.wantedEvents ?? undefined);
     if (this.life) this.scene.add(this.life.group);
+    this.skyVeil = null; this.scene.traverse((object) => { const material = (object as Mesh).material as Material | undefined; if (material?.name === 'world-sky') this.skyVeil = material.userData.veil; });
     this.lifeDetail = this.preset.detail; this.lifeAgain = () => { this.disposeLife(); this.buildLifeFor(course, groundAt); };
   }
   private lifeDetail = -1;
@@ -585,13 +586,17 @@ export class RaceScene {
   private updateLife(time: number, pack: Vector3, party: number): void {
     const life = this.life; if (!life) return;
     life.update(time, pack, party, this.camera.position);
+    if (life.wet) this.marbles?.setWet(life.wet(time));
     const weather = life.weather?.(time); if (!weather || !this.lightGroup) return;
+    this.skyVeil?.(weather.tint, weather.sky ?? weather.fog);
     const { dim, flash = 0, fog, tint, near, far } = weather, base = this.baseLight, palette = PALETTES[this.spec!.palette];
     (this.lightGroup.getObjectByName('world-key-light') as DirectionalLight).intensity = base.sun * dim;
     const sky = this.lightGroup.getObjectByName('world-sky-light') as HemisphereLight; sky.intensity = base.sky * (.35 + .65 * dim) + flash * 1.6; sky.color.setHex(palette.fillLight).lerp(this.flare, Math.min(1, flash)); sky.groundColor.setHex(palette.groundLight).lerp(this.flare, Math.min(1, flash));
     const air = this.scene.fog as Fog; air.color.setHex(palette.background); air.near = palette.fogNear; air.far = palette.fogFar; if (tint) air.color.lerp(tint, fog); if (near !== undefined) air.near += (near - air.near) * fog; if (far !== undefined) air.far += (far - air.far) * fog;
+    life.horizon?.userData.weather(air.color, Math.min(.92, (weather.sky ?? fog) * .8));
   }
   private readonly flare = new Color(0xff8a3c);
+  private skyVeil: ((tone: Color | undefined, amount: number) => void) | null = null;
 
   // -------------------------------------------------------------- before and after the race
 

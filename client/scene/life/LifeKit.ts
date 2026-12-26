@@ -50,6 +50,15 @@ export class Room {
   }
   /** Metres to the course, in the air. */
   gap(p: Vector3): number { let best = Infinity; for (const q of this.rail) best = Math.min(best, p.distanceToSquared(q)); return Math.sqrt(best); }
+  /** Whether something wide and tall here would stand between a side camera and the race. */
+  blocksShot(x: number, z: number, radius: number): boolean {
+    for (let t = 0; t <= this.site.endTime; t += .4) {
+      const { position: c, steady } = this.site.view(t); if (steady) continue;
+      const p = this.site.leader(t), dx = p.x - c.x, dz = p.z - c.z, k = Math.max(0, Math.min(1.15, ((x - c.x) * dx + (z - c.z) * dz) / (dx * dx + dz * dz || 1)));
+      if (Math.hypot(c.x + dx * k - x, c.z + dz * k - z) < radius) return true;
+    }
+    return false;
+  }
   /** Metres to the course, on the map. */
   beside(x: number, z: number): number { return distanceToTrackPlan(x, z, this.plan); }
   arrival(s: number): number { return this.times[Math.max(0, Math.min(this.times.length - 1, Math.round(s / 2)))]; }
@@ -223,6 +232,23 @@ export function scatter(parent: Object3D, geometry: BufferGeometry, material: Ma
   mesh.name = name; mesh.instanceMatrix.needsUpdate = true; mesh.computeBoundingSphere(); mesh.userData.hollow = true; parent.add(mesh); return mesh;
 }
 
+/** People and animals that jump when the race goes by: any number of them in one draw. */
+export class Cheer {
+  readonly time = { value: 0 }; private readonly pack = { value: new Vector3() }; private readonly party = { value: 0 };
+  material(skins: Skins, rough: number): Material {
+    return skins.own(`cheer${rough}`, () => {
+      const m = skins.clay(rough).clone();
+      m.onBeforeCompile = (shader) => {
+        shader.uniforms.uFanTime = this.time; shader.uniforms.uFanPack = this.pack; shader.uniforms.uFanParty = this.party;
+        shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nuniform float uFanTime, uFanParty; uniform vec3 uFanPack;').replace('#include <begin_vertex>', `#include <begin_vertex>
+          { vec3 fan = instanceMatrix[3].xyz; float phase = fract(sin(fan.x * 12.9 + fan.z * 78.2) * 437.5) * 6.28, joy = max(uFanParty, .16 + .84 * smoothstep(34., 9., distance(fan.xz, uFanPack.xz)));
+          transformed.y += abs(sin(uFanTime * (5.2 + phase * .25) + phase)) * .3 * joy; transformed.x += sin(uFanTime * 2.4 + phase) * .07 * position.y * joy; }`);
+      }; m.customProgramCacheKey = () => 'life-cheer-v1'; return m;
+    });
+  }
+  update(time: number, pack: Vector3, party: number): void { this.time.value = time; this.pack.value.copy(pack); this.party.value = party; }
+}
+
 /** Rough rock: a ball knocked about, with flat faces. `seams` paints the low places. */
 export function stone(seed: number, detail: Detail, color: number, dark: number, rough = .22, grain = 1.7): BufferGeometry {
   const g = new IcosahedronGeometry(1, [1, 2, 3][detail]); g.deleteAttribute('uv'); const p = g.getAttribute('position'), v = new Vector3(), a = new Color(color), b = new Color(dark), tone = new Float32Array(p.count * 3), c = new Color();
@@ -318,6 +344,8 @@ export function drawHappenings(site: Site, all: readonly Happening[], wanted?: r
 /** A world's living things, as the scene uses them. */
 export interface Life {
   group: Group; planned: Planned[];
+  /** Far mountains, which the scene's own fog never reaches. */
+  horizon?: Object3D;
   /** The part of it that never stands still: the wide shadow map leaves it out. */
   moving: Group;
   /** `time` runs with the video, `race` with the race; both only move the picture. */
@@ -328,4 +356,4 @@ export interface Life {
   wet?: (race: number) => number;
   dispose: () => void;
 }
-export interface Weather { dim: number; fog: number; tint?: Color; near?: number; far?: number; flash?: number }
+export interface Weather { dim: number; fog: number; /** How much of the sky the tint covers; the same as the fog unless it says otherwise. */ sky?: number; tint?: Color; near?: number; far?: number; flash?: number }

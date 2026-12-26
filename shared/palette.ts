@@ -392,8 +392,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
     // result was monochrome soup with the race invisible inside it. Contrast
     // between the world's dome and the world's ground is what gives a biome
     // shape; the greens belong on the ground.
-    background: 0xa9c3ad,
-    skyHigh: 0x4a86bd,
+    background: 0xc3e0e4,
+    skyHigh: 0x2f7fcb,
     // Far looser than the orbit worlds. In space, fog only has to hide the end
     // of the star field; here it has to sit BEHIND real terrain and scenery,
     // and a tight fog just paints the whole frame one colour.
@@ -412,7 +412,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
     // Desaturated on purpose: the hemisphere light runs at 1.6, and a saturated
     // tint at that strength dyes the marbles the colour of the world. Eight
     // marbles staying tellable apart is a functional requirement.
-    fillLight: 0xb4cdb8,
+    exposure: .58,
+    fillLight: 0xc4d6c4,
     groundLight: 0x2c4a30,
     ground: 0x426c36,
     groundRelief: 7,
@@ -482,8 +483,9 @@ export const PALETTES: Record<PaletteName, Palette> = {
     name: 'desierto',
     trackColor: 0xa8845a,
     label: 'Desierto',
-    background: 0xe3c493,
-    skyHigh: 0x3b7fc4,
+    exposure: .57,
+    background: 0xecd6b6,
+    skyHigh: 0x2f74c0,
     fogNear: 120,
     fogFar: 520,
     glass: 0xffe3b8,
@@ -501,7 +503,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
     ground: 0xc99a5e,
     groundRelief: 5,
     props: 'dunes',
-    propColor: 0xb08048,
+    propColor: 0xc4945a,
     propCount: 90,
     motes: 'sand',
     moteColor: 0xe8c894,
@@ -516,8 +518,9 @@ export const PALETTES: Record<PaletteName, Palette> = {
     name: 'glaciar',
     trackColor: 0x8fb2c8,
     label: 'Glaciar',
-    background: 0xdce9f2,
-    skyHigh: 0x5a8cc0,
+    exposure: .56,
+    background: 0xdcd6e6,
+    skyHigh: 0x35609f,
     fogNear: 90,
     fogFar: 400,
     glass: 0xdcf4ff,
@@ -529,8 +532,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
     star: 0xffffff,
     marbleSat: 0.78,
     marbleLight: 0.58,
-    keyLight: 0xf4fbff,
-    fillLight: 0xd8e8f2,
+    keyLight: 0xffe3c6,
+    fillLight: 0xc6d6f0,
     groundLight: 0x9fbccc,
     ground: 0xa8cade,
     groundRelief: 9,
@@ -555,8 +558,8 @@ export const PALETTES: Record<PaletteName, Palette> = {
     hemiIntensity: .65,
     ambientIntensity: .08,
     rimIntensity: .24,
-    background: 0xbdd6e4,
-    skyHigh: 0x5795ca,
+    background: 0xc6def0,
+    skyHigh: 0x3f86cc,
     fogNear: 130,
     fogFar: 560,
     glass: 0xd8e4ec,
