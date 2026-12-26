@@ -4,6 +4,9 @@
  *   version 1  `raceSim.ts`   fixed lanes. Frozen, for links already shared.
  *   version 2  `graphSim.ts`  the split course, reached through `publicRace.ts`.
  *   version 3  `packSim.ts`   marbles move sideways, touch and overtake.
+ *   version 4  the same on the split course, `graphPackSim.ts`.
+ *   version 5  version 3 with rivals that drive their own way, patches and pit stops.
+ *   version 6  version 5 on the split course, without pit stops.
  */
 import { PHYSICS, type RaceMetrics, type RaceSpec } from './spec.ts';
 import type { Track } from './track.ts';
@@ -65,7 +68,7 @@ export class UnsupportedSimulationVersion extends Error {
 export function createRaceSim(spec: RaceSpec, track?: Track, options: SimOptions = {}): RaceSim {
   switch (spec.version) {
     case 1: return new RaceSim(spec, track, options);
-    case 3: return new PackSim(spec, track, options);
+    case 3: case 5: return new PackSim(spec, track, options);
     default: throw new UnsupportedSimulationVersion(spec.version);
   }
 }

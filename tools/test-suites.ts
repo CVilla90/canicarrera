@@ -19,6 +19,7 @@ import { testPresentation } from './test-presentation.ts';
 import { testJungle } from './test-jungle.ts';
 import { testDarkForest } from './test-dark-forest.ts';
 import { testGraphicsTiers } from './test-graphics-tiers.ts';
+import { testRivals } from './test-rivals.ts';
 import { testLife } from './test-life.ts';
 import { testExportLifecycle } from './test-export-lifecycle.ts';
 
@@ -30,6 +31,7 @@ export const SUITES: readonly { name: string; run: (check: Check) => void | Prom
   { name: 'themes', run: testThemes },
   { name: 'railway', run: testRailway },
   { name: 'magma-mascots', run: testMagmaMascots },
+  { name: 'rivals', run: testRivals },
   { name: 'life', run: testLife },
   { name: 'log-magma', run: testLogMagma },
   { name: 'waterfall-camera', run: testWaterfallCamera },

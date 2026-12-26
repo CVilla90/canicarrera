@@ -6,7 +6,8 @@
  * split the two roads overlap, which is why contacts use world positions.
  */
 import { GraphRaceSim, type GraphMarbleState, type GraphRaceSpec } from './graphSim.ts';
-import { PACK, advanceMood, luckAt, packCourse, readCourse, type Mood, type PackCourse } from './packSim.ts';
+import { PACK, advanceMood, luckAt, mannerOf, mannerPush, onPatch, packCourse, readCourse, type Manner, type Mood, type PackCourse } from './packSim.ts';
+import type { Hazard } from './hazards.ts';
 import { COLLIDE_COOLDOWN, COLLIDE_LOUD_SPEED, COLLIDE_MIN_SPEED } from './raceSim.ts';
 import { PHYSICS } from './spec.ts';
 import { SIM_STREAMS, stream } from './rng.ts';
@@ -25,6 +26,7 @@ interface Rider extends Mood {
   x: number; u: number;
   goal: number; drag: number;
   side: number; target: number; until: number;
+  manner: Manner | null;
 }
 interface Pose { frame: TrackFrame; at: Vec3 }
 
@@ -34,17 +36,20 @@ export class GraphPackSim extends GraphRaceSim {
   private readonly byId = new Map<number, GraphMarbleState>();
   /** Furthest a marble's centre gets from the middle. */
   private readonly edge: number;
+  private readonly hazards: readonly Hazard[];
+  private readonly whole: number;
 
   constructor(spec: GraphRaceSpec, trace = false) {
     super(spec, trace);
-    this.edge = this.graph.spec.halfWidth - PHYSICS.marbleRadius - 0.05;
+    this.edge = this.graph.spec.halfWidth - PHYSICS.marbleRadius - 0.05; this.hazards = spec.hazards ?? [];
+    this.whole = this.graph.approach.length + this.graph.finishLocalS + this.graph.edges.get(this.graph.spec.branches[0])!.length;
     for (const edge of this.graph.edges.values()) this.courses.set(edge.spec.id, packCourse(edge.table));
     for (const m of this.marbles) {
       const { slot } = this.traits.get(m.id)!;
       m.localS = Math.max(0, 3 - Math.floor(slot / 2) * PACK.gridRow);
       this.byId.set(m.id, m);
       this.riders.set(m.id, { x: (slot % 2 === 0 ? 1 : -1) * BESIDE * .55, u: 0, goal: 0, drag: 1, side: 0, target: -1, until: 0,
-        line: 0, spell: 0, rng: stream(spec.simSeed, SIM_STREAMS.line(m.id)) });
+        line: 0, spell: 0, rng: stream(spec.simSeed, SIM_STREAMS.line(m.id)), manner: mannerOf(this.traits.get(m.id)!.drive, .45) });
     }
   }
 
@@ -66,7 +71,7 @@ export class GraphPackSim extends GraphRaceSim {
 
   private think(m: GraphMarbleState): void {
     const rider = this.riders.get(m.id)!;
-    let shelter = 0, ahead: GraphMarbleState | null = null, nearest: number = PACK.passReach;
+    let shelter = 0, ahead: GraphMarbleState | null = null, nearest: number = rider.manner?.reach ?? PACK.passReach;
     const gaps = new Map<number, number>();
     for (const other of this.marbles) {
       if (other === m) continue;
@@ -90,9 +95,9 @@ export class GraphPackSim extends GraphRaceSim {
       if (gap !== undefined && gap > -DIAMETER && gap < PACK.passReach) return beside(rider.target, rider.side);
     }
     rider.side = 0;
-    if (!ahead || ahead.finished || m.v < ahead.v - .5) return clamp(rider.line * METRES_PER_RADIAN, -this.edge, this.edge);
+    if (!ahead || ahead.finished || m.v < ahead.v - .5) return clamp(rider.line * (rider.manner?.line ?? 1) * METRES_PER_RADIAN, -this.edge, this.edge);
     const upTo = gaps.get(ahead.id)! + DIAMETER;
-    let best = .82;
+    let best = rider.manner?.gap ?? .82;
     for (let way = -1; way <= 1; way += 2) {
       const x = beside(ahead.id, way);
       let room = 1;
@@ -109,16 +114,27 @@ export class GraphPackSim extends GraphRaceSim {
   protected override stir(m: GraphMarbleState): void {
     const rider = this.riders.get(m.id)!, course = this.courses.get(m.edgeId)!, bend = readCourse(course, course.bend, m.localS);
     advanceMood(m, rider);
+    let grip = 1; const patch = this.patchUnder(m, rider); if (patch) { grip = patch.grip; if (patch.drift) rider.u += patch.drift * DT; }
     const sideways = -PACK.bowl * ROLL * rider.x - PACK.bowl * PHYSICS.rollingFactor * m.v * m.v * bend;
-    rider.u += (sideways + (m.finished ? 0 : PACK.steer * (rider.goal - rider.x)) - PACK.sideDrag * rider.u) * DT;
+    rider.u += (sideways + (m.finished ? 0 : PACK.steer * grip * (rider.goal - rider.x)) - PACK.sideDrag * grip * rider.u) * DT;
     rider.x += rider.u * DT;
     if (rider.x > this.edge || rider.x < -this.edge) { rider.x = clamp(rider.x, -this.edge, this.edge); rider.u *= -PACK.edgeBounce; }
   }
 
   protected override acceleration(m: GraphMarbleState, edge: PlacedEdge): number {
     const trait = this.traits.get(m.id)!, rider = this.riders.get(m.id)!, course = this.courses.get(edge.spec.id)!;
-    return -ROLL * readCourse(course, course.slope, m.localS) - trait.mu * m.v - trait.cd * rider.drag * m.v * m.v +
-      (m.finished ? -PHYSICS.brake * m.v : luckAt(m, rider));
+    const roll = -ROLL * readCourse(course, course.slope, m.localS) - trait.mu * m.v - trait.cd * rider.drag * m.v * m.v;
+    if (m.finished) return roll - PHYSICS.brake * m.v;
+    if (!rider.manner) return roll + luckAt(m, rider);
+    const patch = this.patchUnder(m, rider);
+    return roll + luckAt(m, rider) * rider.manner.luck + mannerPush(rider.manner, course, readCourse(course, course.bend, m.localS), this.progress(m) / this.whole) +
+      (patch ? patch.push * clamp((m.v - 1.5) / 5, patch.push < 0 ? 0 : .4, 1) : 0);
+  }
+
+  private patchUnder(m: GraphMarbleState, rider: Rider): Hazard | null {
+    if (m.finished) return null;
+    for (const h of this.hazards) if (h.edge === m.edgeId && onPatch(h, m.localS, rider.x / this.edge, this.raceTime)) return h;
+    return null;
   }
 
   private pose(m: GraphMarbleState, out: Pose): Pose {
@@ -173,5 +189,5 @@ export class GraphPackSim extends GraphRaceSim {
 
 /** The engine a split race was made with. */
 export function createGraphSim(spec: GraphRaceSpec, trace = false): GraphRaceSim {
-  return spec.version === 4 ? new GraphPackSim(spec, trace) : new GraphRaceSim(spec, trace);
+  return spec.version >= 4 ? new GraphPackSim(spec, trace) : new GraphRaceSim(spec, trace);
 }

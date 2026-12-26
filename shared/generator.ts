@@ -12,7 +12,7 @@ import { stream, SIM_STREAMS, type Rng } from './rng.ts';
 import {
   LEGACY_ARCHETYPE_NAMES,
   MARBLE_COUNT,
-  SIM_VERSION,
+  simVersionOf,
   type ArchetypeName,
   type LegacyArchetypeName,
   type GeneratorVersion,
@@ -23,6 +23,8 @@ import {
   type TrackSpec,
 } from './spec.ts';
 import { MARBLE_NAMES, PALETTES, PALETTE_NAMES, PUBLIC_WORLD_NAMES, WORLD_NAMES_V7 } from './palette.ts';
+import { CAST, castFor, DRIVE } from './cast.ts';
+import { placeHazards, placePits } from './hazards.ts';
 import { simulate } from './sim.ts';
 import { buildTrack, selfIntersects } from './track.ts';
 import { buildCircuitTrack } from './circuitGenerator.ts';
@@ -303,7 +305,7 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
   );
 
   const spec: RaceSpec = {
-    version: generator >= 8 ? SIM_VERSION : 1,
+    version: simVersionOf(generator),
     generator,
     seed,
     simSeed: opts.simSeed ?? seed,
@@ -312,7 +314,17 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
     track,
     marbles: generator >= 8 ? evenField(marbles) : marbles,
   };
-  return generator >= 6 ? extendRace(spec) : spec;
+  const race = generator >= 6 ? extendRace(spec) : spec;
+  if (generator < 10) return race;
+  // The course is settled: now who races on it, and what lies on it.
+  const { table, finishS } = buildTrack(race.track), pits = palette === 'grandprix' ? placePits(seed, table, finishS, race.marbles.length) : null;
+  return { ...race, marbles: withCast(race.marbles, seed, palette), hazards: placeHazards(seed, palette, [{ from: finishS * .16, to: finishS * .92 }], pits), pits };
+}
+
+/** Gives each marble its rival: name, manner and weight. Its luck of the day stays its own. */
+export function withCast(marbles: MarbleSpec[], seed: string, palette: PaletteName): MarbleSpec[] {
+  const cast = castFor(seed, palette, marbles.length);
+  return marbles.map((m, i) => { const rival = cast[i], { drive } = CAST[rival]; return { ...m, name: rival, rival, drive, mass: Math.round((1 + (m.mass - 1) * .4) * (1 + DRIVE.weight * drive.weight) * 1e6) / 1e6 }; });
 }
 
 /** Stretch the existing course rather than adding twenty seconds of dead straight.

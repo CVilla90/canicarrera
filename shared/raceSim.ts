@@ -55,7 +55,7 @@ export interface MarbleState {
 
 export interface SimEvent {
   t: number;
-  kind: 'go' | 'finish' | 'overtake' | 'end' | 'collide';
+  kind: 'go' | 'finish' | 'overtake' | 'end' | 'collide' | 'pit';
   marbleId?: number;
   place?: number;
   /**
@@ -173,6 +173,8 @@ export class RaceSim {
     return Math.max(0, COUNTDOWN - this.time);
   }
 
+  /** Metres beside the road; only pit stops use it. */
+  besideRoad(_id: number): number { return 0; }
   /** Lateral angle of a marble inside the tube. Feeds collisions, so it is sim. */
   theta(id: number): number {
     const spec = this.spec.marbles[id];

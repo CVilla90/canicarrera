@@ -10,7 +10,7 @@ import { CHASE_FOV, insertCamera, roadTimeline, shotAt, type CameraPlan } from '
 import { hasPodium, INTRO, outroSeconds, PODIUM } from '@shared/ceremony.ts';
 import { poseIntro, posePodium, type Stage } from './Ceremony.ts';
 import type { PodiumSite } from './Podium.ts';
-import { marblePresentationPosition, roadContactPosition, ROAD_CONTACT_GAP } from './TrackPresentation.ts';
+import { marblePresentationPosition, roadContactPosition, roadPoint, ROAD_CONTACT_GAP } from './TrackPresentation.ts';
 
 export const PRESENTATION_VERSION = 1;
 export const PRESENTATION_MAX_TICKS = Math.ceil((COUNTDOWN + PHYSICS.maxRaceSeconds + OUTRO) / PHYSICS.dt) + 3;
@@ -72,7 +72,9 @@ export class PresentationTimeline {
       for (const marble of sim.marbles) {
         const visual = marbles[marble.id], frame = track.table.frameAt(marble.s);
         const theta = sim.theta(marble.id), lateral = theta * (track.tubeRadius - PHYSICS.marbleRadius - .05);
-        if (road) roadContactPosition(track, marble.s, lateral, PHYSICS.marbleRadius + ROAD_CONTACT_GAP, position);
+        const aside = sim.besideRoad(marble.id);
+        if (aside) roadPoint(frame, track.tubeRadius, lateral + aside, PHYSICS.marbleRadius + ROAD_CONTACT_GAP, position);
+        else if (road) roadContactPosition(track, marble.s, lateral, PHYSICS.marbleRadius + ROAD_CONTACT_GAP, position);
         else marblePresentationPosition(PALETTES[spec.palette].trackStyle, frame, track.tubeRadius, theta, position);
         visual.position.set(position.x, position.y, position.z);
         axis.set(frame.side.x, frame.side.y, frame.side.z).normalize();
@@ -83,7 +85,7 @@ export class PresentationTimeline {
         visual.position.toArray(this.poses, offset);
         visual.quaternion.toArray(this.poses, offset + 3);
         this.poses[offset + 7] = marble.s;
-        this.poses[offset + 8] = lateral;
+        this.poses[offset + 8] = lateral + aside;
       }
       directors.forEach((director, index) => {
         director.updateCamera(tick ? PHYSICS.dt : 0);

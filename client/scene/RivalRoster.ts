@@ -1,35 +1,38 @@
-/** Presentation-only cast from the WhatsApp character sheet. Never change RaceSpec. */
-import { stream } from '@shared/rng.ts';
+/** The rivals as they look. Who they are and how they drive lives in `shared/cast.ts`. */
+import { drawCast, RIVAL_NAMES, type RivalName } from '@shared/cast.ts';
 
-export type RivalEmblem = 'flame' | 'snowflake' | 'clover' | 'bolt' | 'spark' | 'wave' | 'heart' | 'pearl' | 'crown' | 'star';
+export type RivalEmblem = 'flame' | 'snowflake' | 'clover' | 'eye' | 'bolt' | 'spark' | 'coal' | 'wave' | 'heart' | 'pearl' | 'crown' | 'star';
 export interface Rival {
-  readonly name: string;
+  readonly name: RivalName;
+  /** On dark panels, beside the name. */
   readonly color: string;
   readonly base: string;
   readonly ink: string;
   readonly accent: string;
   readonly emblem: RivalEmblem;
-  readonly metalness: number;
-  readonly flow: number;
 }
+const LOOKS: Record<RivalName, Omit<Rival, 'name'>> = {
+  Blaze: { color: '#ff4a2b', base: '#5a0e08', ink: '#ffb44a', accent: '#ff5a1c', emblem: 'flame' },
+  Frost: { color: '#74c7ff', base: '#1d74c4', ink: '#f4fcff', accent: '#a9e2ff', emblem: 'snowflake' },
+  Clover: { color: '#52cf4c', base: '#0f5c24', ink: '#b8f06a', accent: '#e8bb45', emblem: 'clover' },
+  Shadow: { color: '#9a92b8', base: '#0c0c13', ink: '#ffc53a', accent: '#3d3760', emblem: 'eye' },
+  Bolt: { color: '#ffd31a', base: '#e0a800', ink: '#14151a', accent: '#fff7d0', emblem: 'bolt' },
+  Violet: { color: '#b56cff', base: '#45109c', ink: '#edcfff', accent: '#9b46f5', emblem: 'spark' },
+  Ember: { color: '#ff9b2f', base: '#c04a0c', ink: '#4f240f', accent: '#ffd06a', emblem: 'coal' },
+  Surge: { color: '#22cfc4', base: '#065a70', ink: '#f2fffd', accent: '#4fe3d2', emblem: 'wave' },
+  Pinkie: { color: '#ff80bf', base: '#e8408f', ink: '#fff3f8', accent: '#ffc3e0', emblem: 'heart' },
+  Pearl: { color: '#f3e8df', base: '#cfc4bb', ink: '#fffaf2', accent: '#d9a441', emblem: 'pearl' },
+  Aurum: { color: '#dca22f', base: '#8f5a10', ink: '#ffe7a0', accent: '#1f57c8', emblem: 'crown' },
+  Nova: { color: '#7c86ff', base: '#1b1163', ink: '#f2f4ff', accent: '#ff6ad0', emblem: 'star' },
+};
+export const RIVALS: readonly Rival[] = RIVAL_NAMES.map((name) => ({ name, ...LOOKS[name] }));
+export const rivalNamed = (name: RivalName): Rival => RIVALS[RIVAL_NAMES.indexOf(name)];
 
-export const RIVALS: readonly Rival[] = [
-  { name: 'Blaze', color: '#ee3441', base: '#980d1c', ink: '#ff6039', accent: '#ffb97a', emblem: 'flame', metalness: .22, flow: 1.7 },
-  { name: 'Frost', color: '#319eff', base: '#0759a3', ink: '#e1f7ff', accent: '#6cd9ff', emblem: 'snowflake', metalness: .14, flow: 2.8 },
-  { name: 'Clover', color: '#78c83e', base: '#215b12', ink: '#b5ed55', accent: '#62a92c', emblem: 'clover', metalness: .18, flow: 1.2 },
-  { name: 'Shadow', color: '#858b99', base: '#121722', ink: '#e8b647', accent: '#b48e3a', emblem: 'bolt', metalness: .6, flow: 2.2 },
-  { name: 'Bolt', color: '#ffcd29', base: '#c68a0e', ink: '#fff2a3', accent: '#ffe35d', emblem: 'bolt', metalness: .55, flow: 2.6 },
-  { name: 'Violet', color: '#ae65ff', base: '#4b1396', ink: '#e6b7ff', accent: '#b657ee', emblem: 'spark', metalness: .24, flow: 1.5 },
-  { name: 'Ember', color: '#ff8a24', base: '#b63d08', ink: '#ffe199', accent: '#ffb12d', emblem: 'flame', metalness: .2, flow: 2.3 },
-  { name: 'Surge', color: '#39cfdf', base: '#076e80', ink: '#c3f7f5', accent: '#51ced7', emblem: 'wave', metalness: .18, flow: 1.8 },
-  { name: 'Pinkie', color: '#f381bc', base: '#af286b', ink: '#ffd1e9', accent: '#f09fcd', emblem: 'heart', metalness: .18, flow: 1.4 },
-  { name: 'Pearl', color: '#e4e4e2', base: '#bdc5cc', ink: '#fff9e8', accent: '#e5cda1', emblem: 'pearl', metalness: .32, flow: 1.3 },
-  { name: 'Aurum', color: '#dba33d', base: '#936018', ink: '#fff0aa', accent: '#e5b342', emblem: 'crown', metalness: .8, flow: 1.6 },
-  { name: 'Nova', color: '#37a8b5', base: '#084b60', ink: '#e2f6ff', accent: '#35a4b3', emblem: 'star', metalness: .38, flow: 2.1 },
-];
-
-/** A seeded eight-racer cast drawn from all twelve rivals; no physics RNG used. */
-export function rivalFor(seed: string, id: number): Rival {
-  const roster = stream(seed, 'cosmetic:rolling-rivals:cast').shuffle([...RIVALS]);
-  return roster[((id % roster.length) + roster.length) % roster.length];
+/** Enough of a race to know who is who. */
+export interface Entry { readonly seed: string; readonly marbles: readonly { readonly id: number; readonly rival?: RivalName }[] }
+/** Races from version 10 on carry their cast; before, it was only a draw of looks. */
+export function rivalFor(race: Entry, id: number): Rival {
+  const known = race.marbles.find((m) => m.id === id)?.rival; if (known) return rivalNamed(known);
+  const roster = drawCast(race.seed);
+  return rivalNamed(roster[((id % roster.length) + roster.length) % roster.length]);
 }

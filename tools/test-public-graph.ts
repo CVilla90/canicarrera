@@ -69,9 +69,9 @@ export function testPublicGraph(check:(name:string,ok:boolean,detail?:string)=>v
     }
   });
   test('branch request version is explicit and incompatible legacy versions stay rejected',()=>{
-    assert.equal(raceRequestFields({archetype:'bifurcacion'}).generator,9);
+    assert.equal(raceRequestFields({archetype:'bifurcacion'}).generator,11);
     assert.equal(raceRequestFields({seed:'OLDLINK',archetype:'bifurcacion'}).generator,5);
-    for(const generator of [3,4,6,8])assert.throws(()=>raceRequestFields({generator,archetype:'bifurcacion'}));
+    for(const generator of [3,4,6,8,10])assert.throws(()=>raceRequestFields({generator,archetype:'bifurcacion'}));
     assert.throws(()=>raceRequestFields({generator:5,archetype:'descenso'}));
     assert.throws(()=>raceRequestFields({generator:5}));
     assert.equal(raceRequestFields({seed:'OLDLINK'}).generator,3);

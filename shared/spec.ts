@@ -8,6 +8,8 @@
  * future Blender exporter consume a race without importing a line of our
  * simulation code.
  */
+import type { Drive, RivalName } from './cast.ts';
+import type { Hazard, PitStop } from './hazards.ts';
 
 /**
  * Bump on ANY change that alters race outcomes: physics constants, integration
@@ -17,11 +19,13 @@
  * v2 — the split course (`graphSim.ts`).
  * v3 — marbles move across the track, touch and overtake (`packSim.ts`).
  * v4 — the same on the split course (`graphPackSim.ts`).
+ * v5 — rivals with their own way of driving, patches on the road and pit stops.
+ * v6 — v5 on the split course, without pit stops.
  *
  * This is the version new ordinary races get. The engine follows the spec's own
  * `version`, so a race made with v1 still runs on v1.
  */
-export const SIM_VERSION = 3;
+export const SIM_VERSION = 5;
 
 /**
  * Bump when the generator's taste changes but old specs still replay correctly.
@@ -40,12 +44,18 @@ export const SIM_VERSION = 3;
  * v7 — v6 with the Dark Forest in the world roll. Same tracks, same marbles.
  * v8 — races for simulation v3, with real overtaking. Versions 3 to 7 keep
  * making simulation v1 races, so their links keep their results.
+ * v10 — simulation v5: every rival drives its own way, the road has patches that
+ * help or hinder a little, and the Grand Prix has pit stops. Same tracks as v8.
  */
-export const GENERATOR_VERSION = 8;
-export type GeneratorVersion = 3 | 4 | 6 | 7 | 8;
-/** The split course has its own numbers. 5: fixed lanes, simulation v2. 9: overtaking, simulation v4. */
-export type SplitGenerator = 5 | 9;
-export const isSplitGenerator = (generator: unknown): generator is SplitGenerator => generator === 5 || generator === 9;
+export const GENERATOR_VERSION = 10;
+export type GeneratorVersion = 3 | 4 | 6 | 7 | 8 | 10;
+export const PLAIN_GENERATORS: readonly GeneratorVersion[] = [3, 4, 6, 7, 8, 10];
+/** The split course has its own numbers. 5: fixed lanes, simulation v2. 9: overtaking, v4. 11: rivals and patches, v6. */
+export type SplitGenerator = 5 | 9 | 11;
+export const SPLIT_GENERATOR = 11;
+export const isSplitGenerator = (generator: unknown): generator is SplitGenerator => generator === 5 || generator === 9 || generator === 11;
+/** Simulation version a generator makes races for. */
+export const simVersionOf = (generator: GeneratorVersion | SplitGenerator): number => ({ 3: 1, 4: 1, 6: 1, 7: 1, 8: 3, 10: 5, 5: 2, 9: 4, 11: 6 })[generator];
 
 // ---------------------------------------------------------------- track
 
@@ -167,6 +177,9 @@ export interface MarbleSpec {
   slot: number;
   /** Which side of the tube it starts on. */
   lane: 1 | -1;
+  /** From simulation v5 on: who it is and how it drives, copied from `cast.ts` when the race is made. */
+  rival?: RivalName;
+  drive?: Drive;
 }
 
 // ---------------------------------------------------------------- spec
@@ -202,6 +215,9 @@ export interface RaceSpec {
   palette: PaletteName;
   track: TrackSpec;
   marbles: MarbleSpec[];
+  /** From simulation v5 on. */
+  hazards?: Hazard[];
+  pits?: PitStop | null;
 }
 
 /** Everything the curator measured while choosing this race. */

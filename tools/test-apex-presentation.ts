@@ -116,10 +116,10 @@ export function testApexPresentation(check:(name:string,condition:boolean,detail
   const reached=new Set<string>();let unique=true,stable=true,untouched=true;
   for(let i=0;i<30;i++) {
     const spec=generateSpec(`RIVAL${i}`),before=JSON.stringify(spec);
-    const cast=spec.marbles.map(m=>rivalFor(spec.seed,m.id));
+    const cast=spec.marbles.map(m=>rivalFor(spec,m.id));
     cast.forEach(r=>reached.add(r.name));
     unique&&=new Set(cast.map(r=>r.name)).size===spec.marbles.length;
-    stable&&=cast.every((r,row)=>r===rivalFor(spec.seed,spec.marbles[row].id));
+    stable&&=cast.every((r,row)=>r===rivalFor(spec,spec.marbles[row].id));
     untouched&&=before===JSON.stringify(spec);
   }
   check('each race gets eight distinct repeatable rivals and every character can appear',unique&&stable&&reached.size===12);

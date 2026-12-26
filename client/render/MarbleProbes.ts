@@ -67,9 +67,10 @@ export class MarbleProbes {
  * The pattern is painted on an inner ball and found by bending the view ray at
  * the surface, so it shifts under the glass as the marble rolls. Refraction at
  * 1.5 never lets a ray pass further than 0.67 radii from the centre, so every
- * ray that enters meets a core of 0.8.
+ * ray that enters meets a core of 0.8. Rivals of rock, metal or paint are not
+ * `clear`: they take the reflections of the place and keep their skin outside.
  */
-export function makeGlass(material: MeshPhysicalMaterial, probes: MarbleProbes['uniforms']): void {
+export function makeGlass(material: MeshPhysicalMaterial, probes: MarbleProbes['uniforms'], clear = true): void {
   material.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, probes);
     shader.vertexShader = 'varying vec3 vGlass; varying vec3 vGlassEye;\n' + shader.vertexShader.replace('#include <begin_vertex>', /* glsl */ `#include <begin_vertex>
@@ -86,7 +87,8 @@ export function makeGlass(material: MeshPhysicalMaterial, probes: MarbleProbes['
             return vec4(place * 1.25 + studio.rgb * .3, 1.);
           }
         #endif
-        ${ShaderChunk.envmap_physical_pars_fragment.replace('textureCubeUV( envMap, envMapRotation * reflectVec, roughness )', 'glassSurroundings( envMapRotation * reflectVec, roughness )')}`)
+        ${ShaderChunk.envmap_physical_pars_fragment.replace('textureCubeUV( envMap, envMapRotation * reflectVec, roughness )', 'glassSurroundings( envMapRotation * reflectVec, roughness )')}`);
+    if (clear) shader.fragmentShader = shader.fragmentShader
       .replace('#include <map_fragment>', /* glsl */ `
         vec3 glassOut = normalize(vGlass), glassRay = refract(normalize(vGlass - vGlassEye), glassOut, .6667);
         float glassAlong = dot(glassOut, glassRay), glassDepth = -glassAlong - sqrt(max(glassAlong * glassAlong - .36, 0.));
@@ -94,10 +96,13 @@ export function makeGlass(material: MeshPhysicalMaterial, probes: MarbleProbes['
         vec2 glassUv = vec2(atan(glassCore.z, -glassCore.x) / 6.2831853, 1. - acos(clamp(glassCore.y, -1., 1.)) / 3.14159265);
         diffuseColor *= textureGrad(map, glassUv, dFdx(vMapUv) * .8, dFdy(vMapUv) * .8);
       `)
-      .replace('#include <emissivemap_fragment>', /* glsl */ `#include <emissivemap_fragment>
+      .replace('#include <emissivemap_fragment>', /* glsl */ `
+        #ifdef USE_EMISSIVEMAP
+          totalEmissiveRadiance *= textureGrad(emissiveMap, glassUv, dFdx(vMapUv) * .8, dFdy(vMapUv) * .8).rgb;
+        #endif
         // Light gathered by the shell leaves again near the rim.
         float glassRim = 1. - saturate(dot(normal, normalize(vViewPosition)));
         totalEmissiveRadiance += (diffuseColor.rgb * .8 + .05) * glassRim * glassRim * .42;`);
   };
-  material.customProgramCacheKey = () => 'marble-glass-v1';
+  material.customProgramCacheKey = () => `marble-glass-v2:${clear}`;
 }

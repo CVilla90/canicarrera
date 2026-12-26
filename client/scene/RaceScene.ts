@@ -87,7 +87,9 @@ import { rivalFor } from './RivalRoster.ts';
 import { buildIceEdge } from './IceEdge.ts';
 import { buildWorld, buildChannelGeometry, CHANNEL_ARC, updateMotes, type WorldParts } from './World.ts';
 import { buildLife, type Life } from './life/index.ts';
-import { rimPosition } from './TrackPresentation.ts';
+import { buildRoadThings, type RoadShow, type RoadSite, type Spot } from './life/RoadThings.ts';
+import { PACK } from '@shared/packSim.ts';
+import { rimPosition, roadPoint } from './TrackPresentation.ts';
 import type { GroundHeightAt, SceneryCourse } from './WorldLayout.ts';
 import { buildCharacters, updateCharacters, type CharacterCast } from './Characters.ts';
 import { buildAttribution, type AttributionParts } from './Attribution.ts';
@@ -574,16 +576,39 @@ export class RaceScene {
       covered: [...(world.setPiece ? [world.setPiece.spectatorExclusion] : []), ...(world.water ? [world.water.arcExclusion] : [])],
     }, this.wantedEvents ?? undefined);
     if (this.life) this.scene.add(this.life.group);
+    this.buildRoadShow();
     this.skyVeil = null; this.scene.traverse((object) => { const material = (object as Mesh).material as Material | undefined; if (material?.name === 'world-sky') this.skyVeil = material.userData.veil; });
     this.lifeDetail = this.preset.detail; this.lifeAgain = () => { this.disposeLife(); this.buildLifeFor(course, groundAt); };
   }
+  /** Patches, pits and sparks, read from the race that was already simulated. */
+  private buildRoadShow(): void {
+    const timeline = this.timeline!, spec = this.spec!, track = this.track, graph = timeline instanceof GraphPresentationTimeline ? this.graph : null, style = PALETTES[spec.palette].trackStyle, spot = (p: Vec3, right: Vec3, up: Vec3, forward: Vec3): Spot => ({ p: new Vector3(p.x, p.y, p.z), right: new Vector3(right.x, right.y, right.z), up: new Vector3(up.x, up.y, up.z), forward: new Vector3(forward.x, forward.y, forward.z) });
+    const offset = track ? track.tubeRadius - PHYSICS.marbleRadius - .05 : 0, edgeRoom = graph ? graph.spec.halfWidth - PHYSICS.marbleRadius - .05 : 1, plain = graph ? null : presentationSample(spec.marbles.length), split = graph ? graphPresentationSample(spec as PublicGraphRaceSpec) : null;
+    const beside = (s: number, metres: number, lift: number): Spot => { const f = track!.table.frameAt(s); return spot(roadPoint(f, track!.tubeRadius, metres, lift), f.side, f.d.clone().scale(-1), f.t); };
+    this.road = buildRoadThings({
+      race: spec, detail: this.preset.detail, events: timeline.summary.events as RoadSite['events'], endTime: timeline.summary.endTime, beside,
+      spot: (edge, s, across, lift) => {
+        if (graph) { const f = graph.edges.get(edge!)!.table.frameAt(s); return spot(f.p.clone().addScaled(f.side, across * edgeRoom).addScaled(f.d, -lift), f.side, f.d.clone().scale(-1), f.t); }
+        if (style === 'road') return beside(s, across * PACK.maxAngle * offset, lift);
+        const f = track!.table.frameAt(s), a = across * PACK.maxAngle, out = f.d.clone().scale(Math.cos(a)).addScaled(f.side, Math.sin(a)), r = track!.tubeRadius - lift;
+        return spot(f.p.clone().addScaled(out, r), f.side.clone().scale(Math.cos(a)).addScaled(f.d, -Math.sin(a)), out.clone().scale(-1), f.t);
+      },
+      at: (time) => {
+        if (timeline instanceof GraphPresentationTimeline) { timeline.sample(time, 16 / 9, split!); return split!.marbles.map((m) => ({ id: m.id, edge: m.edgeId, s: m.localS, across: m.lateral / edgeRoom, position: m.position.clone() })); }
+        timeline.sample(time, 16 / 9, plain!); return plain!.marbles.map((m, id) => ({ id, s: m.s, across: m.lateral / offset / PACK.maxAngle, position: m.position.clone() }));
+      },
+    });
+    if (this.road) this.scene.add(this.road.group);
+  }
+  private road: RoadShow | null = null;
   private lifeDetail = -1;
   private lifeAgain: (() => void) | null = null;
 
-  private disposeLife(): void { this.lifeAgain = null; if (!this.life) return; this.scene.remove(this.life.group); this.life.dispose(); this.life = null; }
+  private disposeLife(): void { this.lifeAgain = null; if (this.road) { this.scene.remove(this.road.group); this.road.dispose(); this.road = null; } if (!this.life) return; this.scene.remove(this.life.group); this.life.dispose(); this.life = null; }
 
   /** After the light of the frame is set: what the living world does to it. */
   private updateLife(time: number, pack: Vector3, party: number): void {
+    this.road?.update(time);
     const life = this.life; if (!life) return;
     life.update(time, pack, party, this.camera.position);
     if (life.wet) this.marbles?.setWet(life.wet(time));
@@ -607,7 +632,7 @@ export class RaceScene {
     const palette = PALETTES[this.spec!.palette], sun = this.world?.space?.sun;
     if (sun) this.sunFrom.copy(sun).sub(this.sunFrom.set(finish.p.x, finish.p.y, finish.p.z)); else this.sunFrom.fromArray(worldLight(palette.name, palette.kind === 'orbit').direction);
     timeline.podium = choosePodiumSite(finish, (from, to) => sights.blocked(from, to), this.sunFrom);
-    this.podium = buildPodium(this.spec!.seed, timeline.summary.finishOrder.map((m) => m.id), palette, timeline.podium);
+    this.podium = buildPodium(this.spec!, timeline.summary.finishOrder.map((m) => m.id), palette, timeline.podium);
     this.scene.add(this.podium.group);
   }
 
@@ -637,7 +662,7 @@ export class RaceScene {
     if (!this.timeline || !this.spec) return;
     this.timeline.lead = this.introWanted ? INTRO.seconds : 0; this.introLeft = this.timeline.lead;
     if (this.introWanted && !this.introCard) {
-      this.introCard = buildIntroCard(this.spec.seed, this.spec.marbles.map((m) => m.id).sort((a, b) => a - b));
+      this.introCard = buildIntroCard(this.spec, this.spec.marbles.map((m) => m.id).sort((a, b) => a - b));
       this.introCard.setLanguage(this.broadcastLanguage); this.camera.add(this.introCard.group); this.syncOverlayLayer();
     }
   }
@@ -749,7 +774,7 @@ export class RaceScene {
 
   private graphSnapshot(sim:GraphRaceSim):SceneSnapshot {
     const observation=observeGraphRace(sim);
-    const rows=observation.standings.map(m=>{const rival=rivalFor(this.spec!.seed,m.id);return {id:m.id,name:rival.name,color:rival.color,
+    const rows=observation.standings.map(m=>{const rival=rivalFor(this.spec!,m.id);return {id:m.id,name:rival.name,color:rival.color,
       progress:m.progress,speed:m.speed,finished:m.finished,finishTime:m.finishTime,place:m.place};});
     return {phase:sim.phase,raceTime:sim.raceTime,countdownLeft:sim.countdownLeft,standings:rows,leaderId:observation.leaderId,leaderColor:rows[0].color,
       section:STRINGS[this.broadcastLanguage][`hud.graph.${observation.section}`],battleGap:observation.battleGap.kind==='metres'?observation.battleGap.metres:null,graphGap:observation.battleGap,...this.stageNow()};
@@ -1470,7 +1495,7 @@ export class RaceScene {
     const standings = sim.standings();
     const spec = this.spec!;
     const rows: StandingRow[] = standings.map((m) => {
-      const rival = rivalFor(spec.seed, m.id);
+      const rival = rivalFor(spec, m.id);
       return {
         id: m.id,
         name: rival.name,

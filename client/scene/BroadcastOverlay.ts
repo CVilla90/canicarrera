@@ -46,7 +46,7 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
   const logo = new Mesh(geometry, logoMaterial); logo.name = 'corner-logo'; logo.renderOrder = 9_000; logo.frustumCulled = false;
   const group = new Group(); group.name = 'broadcast-overlay'; group.add(panel, logo);
   let lang: Lang = 'es', lastTick = -1, lastMode = '';
-  const traits = new Map(spec.marbles.map(m => [m.id, rivalFor(spec.seed, m.id)]));
+  const traits = new Map(spec.marbles.map(m => [m.id, rivalFor(spec, m.id)]));
   const label = (key: 'broadcast.start' | 'broadcast.race' | 'broadcast.winner'): string => STRINGS[lang][key];
   const marker = (id: number, x: number, y: number): void => {
     const rival = traits.get(id)!;

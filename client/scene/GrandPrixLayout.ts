@@ -1,4 +1,5 @@
 /** Serializable GP earthworks, facilities and full placement bounds. No Three.js. */
+import { PIT_STOPS } from '@shared/hazards.ts';
 import type { Track } from '@shared/track.ts';
 import type { RaceSpec } from '@shared/spec.ts';
 import { Vec3, clamp } from '@shared/vec3.ts';
@@ -215,9 +216,17 @@ export function buildGrandPrixLayout(track:Track,spec:RaceSpec):GrandPrixLayout 
   });
   const essential=pads.filter(p=>p.kind==='garage').length===5&&pads.some(p=>p.id==='main-stand')&&pads.some(p=>p.id==='finish-official');
   if(circuit&&!essential) throw new Error(`Circuit venue reservations did not fit ${spec.seed}.`);
+  // The lane where every marble stops mid-race keeps its own ground.
+  const stops=spec.pits,lane=stops?{startS:stops.first-PIT_STOPS.lead-1,endS:stops.first+stops.step*spec.marbles.length+PIT_STOPS.lead+1}:null;
+  const inLane=(s:number,room=0)=>Boolean(lane&&s>lane.startS-room&&s<lane.endS+room);
+  const laneZones=stops?spec.marbles.map(m=>{const p=roadPoint(track.table.frameAt(stops.first+stops.step*m.id),track.tubeRadius,stops.side*4.6);return {points:[{x:p.x,z:p.z}],radius:3.4};}):[];
+  if(lane) {
+    for(let i=pads.length-1;i>=0;i--)if((pads[i].kind==='board'||pads[i].kind==='marshal'&&pads[i].id!=='finish-official')&&inLane(pads[i].s,3))pads.splice(i,1);
+    for(let i=runoff.length-1;i>=0;i--)if(runoff[i].side===stops!.side&&runoff[i].startS<lane.endS&&runoff[i].endS>lane.startS)runoff.splice(i,1);
+  }
   return {circuit,samples,pads,ground,runoff,supports,pitSide,pitStart:3.8,pitEnd:23.6,startS:5.2,finishS:track.finishS,
-    propExclusions:pads.map(p=>({points:[{x:p.centre.x,z:p.centre.z}],radius:p.radius+.4})),
-    arcExclusions:[{startS:0,endS:30},{startS:track.finishS-16,endS:track.total},
+    propExclusions:[...pads.map(p=>({points:[{x:p.centre.x,z:p.centre.z}],radius:p.radius+.4})),...laneZones],
+    arcExclusions:[...(lane?[lane]:[]),{startS:0,endS:30},{startS:track.finishS-16,endS:track.total},
       ...pads.filter(p=>p.kind==='marshal').map(p=>({startS:p.s-8,endS:p.s+8}))],
   };
 }

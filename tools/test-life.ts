@@ -13,7 +13,7 @@ import type { Check } from './test-suites.ts';
 const pen = new Proxy({}, { get: (_, key) => key === 'measureText' ? () => ({ width: 10 }) : key === 'getImageData' || key === 'createImageData' ? (...a: number[]) => ({ data: new Uint8ClampedArray(4 * a[a.length - 2] * a[a.length - 1]) }) : /Gradient/.test(String(key)) ? () => ({ addColorStop: () => undefined }) : () => undefined, set: () => true });
 
 function siteOf(world: Site['world'], archetype: 'circuito' | 'descenso', seed: string): Site {
-  const spec = generateSpec(seed, { palette: world, archetype, generator: 8 }), track = buildTrack(spec.track), timeline = new PresentationTimeline(spec, track), built = buildWorld(PALETTES[world], track, seed), sample = presentationSample(spec.marbles.length);
+  const spec = generateSpec(seed, { palette: world, archetype, generator: 10 }), track = buildTrack(spec.track), timeline = new PresentationTimeline(spec, track), built = buildWorld(PALETTES[world], track, seed), sample = presentationSample(spec.marbles.length);
   return {
     seed, world, course: track, groundAt: built.coverSite!.groundAt, detail: 0, reserved: [...(built.characterReservations ?? [])], endTime: timeline.summary.endTime, firstHome: timeline.firstFinishTime, podiumAt: timeline.podiumAt,
     view: (t) => { timeline.sample(t, 16 / 9, sample); return { position: sample.camera.position.clone(), quaternion: sample.camera.quaternion.clone(), fov: sample.fov, steady: sample.shotId.startsWith('chase') }; },

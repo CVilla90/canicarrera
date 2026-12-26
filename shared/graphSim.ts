@@ -5,7 +5,8 @@
  * carrying remaining time onto the next physical edge. Contacts use actual
  * positions; normalized standings progress never enters a contact equation.
  */
-import { PHYSICS, type MarbleSpec } from './spec.ts';
+import type { Hazard } from './hazards.ts';
+import { PHYSICS, isSplitGenerator, simVersionOf, type MarbleSpec, type SplitGenerator } from './spec.ts';
 import { COUNTDOWN, type RacePhase } from './sim.ts';
 import { SIM_STREAMS, stream, type Rng } from './rng.ts';
 import { chooseGraphRoute } from './splitGenerator.ts';
@@ -13,13 +14,15 @@ import { buildTrackGraph, compareGraphStandings, graphProgress, type GraphCursor
 import { Vec3, clamp } from './vec3.ts';
 
 export interface GraphRaceSpec {
-  /** 2: fixed lanes (generator 5). 4: overtaking (generator 9), see `graphPackSim.ts`. */
-  version: 2 | 4;
-  generator: 5 | 9;
+  /** 2: fixed lanes (generator 5). 4: overtaking (9), see `graphPackSim.ts`. 6: rivals and patches (11). */
+  version: number;
+  generator: SplitGenerator;
   seed: string;
   simSeed: string;
   track: SplitTrackSpec;
   marbles: MarbleSpec[];
+  /** From simulation v6 on. */
+  hazards?: Hazard[];
 }
 
 export interface GraphMarbleState extends GraphCursor {
@@ -66,7 +69,7 @@ export class GraphRaceSim {
   endTime = 0;
 
   constructor(readonly spec: GraphRaceSpec, protected readonly trace = false) {
-    if (!(spec.version === 2 && spec.generator === 5) && !(spec.version === 4 && spec.generator === 9)) throw new Error('GraphRaceSim requires a v2/g5 or v4/g9 spec');
+    if (!isSplitGenerator(spec.generator) || spec.version !== simVersionOf(spec.generator)) throw new Error('GraphRaceSim requires a v2/g5, v4/g9 or v6/g11 spec');
     this.graph = buildTrackGraph(spec.track);
     if (this.graph.spec.halfWidth <= PHYSICS.marbleRadius + .05) throw new Error('Graph road is too narrow for marble contact');
     this.traits = new Map(spec.marbles.map(m => [m.id, m]));

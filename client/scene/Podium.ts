@@ -14,7 +14,7 @@ import { COSMETIC, stream } from '@shared/rng.ts';
 import { PHYSICS } from '@shared/spec.ts';
 import { chequeredBanner, chequers, glowFromColors, joined, painted } from './FinishLine.ts';
 import { islandLook, islandPebbles, islandRock } from './FloatingIsland.ts';
-import { rivalFor } from './RivalRoster.ts';
+import { rivalFor, type Entry } from './RivalRoster.ts';
 
 const R = PHYSICS.marbleRadius, UP = new Vector3(0, 1, 0);
 /** Where the stage floats and which way (yaw) it faces. */
@@ -109,8 +109,8 @@ const PIECES = 420;
 export interface PodiumShow { group: Group; site: PodiumSite; update: (age: number) => void; dispose: () => void }
 
 /** `order` holds the marble ids by place. */
-export function buildPodium(seed: string, order: readonly number[], palette: Palette, site: PodiumSite): PodiumShow {
-  const group = new Group(), look = islandLook(palette), names = order.slice(0, 3).map((id) => rivalFor(seed, id).name); group.name = 'podium'; group.position.copy(site.centre); group.rotation.y = site.turn; group.visible = false;
+export function buildPodium(race: Entry, order: readonly number[], palette: Palette, site: PodiumSite): PodiumShow {
+  const group = new Group(), look = islandLook(palette), names = order.slice(0, 3).map((id) => rivalFor(race, id).name); group.name = 'podium'; group.position.copy(site.centre); group.rotation.y = site.turn; group.visible = false;
   const add = (g: BufferGeometry, material: MeshStandardMaterial | MeshBasicMaterial, name: string): Mesh => { const mesh = new Mesh(g, material); mesh.name = name; group.add(mesh); return mesh; };
   const solid = glowFromColors(new MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .04 }), .2), stone = new MeshStandardMaterial({ color: look.body, roughness: .92, emissive: new Color(look.body), emissiveIntensity: look.glow + .04 });
   const gold = new MeshStandardMaterial({ color: 0xffc83a, roughness: .28, metalness: .55, emissive: 0xffa800, emissiveIntensity: .22 });
@@ -140,7 +140,7 @@ export function buildPodium(seed: string, order: readonly number[], palette: Pal
   const shadows = order.map((_, i) => { const mesh = add(disc, shade as MeshBasicMaterial, 'podium-contact-shadows'); mesh.renderOrder = 1; return { mesh, floor: i < 3 ? STEPS[i].height : 0 }; });
 
   // Confetti: two cannons when the winner lands, then a light rain.
-  const rng = stream(seed, `${COSMETIC.confetti}:podium`), position = new Float32Array(PIECES * 3), color = new Float32Array(PIECES * 3), c = new Color();
+  const rng = stream(race.seed, `${COSMETIC.confetti}:podium`), position = new Float32Array(PIECES * 3), color = new Float32Array(PIECES * 3), c = new Color();
   const pieces = Array.from({ length: PIECES }, (_, i) => {
     c.setHSL(rng.next(), .9, .6); color.set([c.r, c.g, c.b], i * 3); const side = i % 2 ? 1 : -1, burst = i < PIECES * .62;
     return { burst, at: burst ? rng.range(0, .22) : rng.range(.2, 7), x: burst ? side * 2.9 : rng.range(-3.6, 3.6), y: burst ? .1 : rng.range(5.6, 7.4), z: burst ? .9 : rng.range(-2.2, 3), vx: burst ? -side * rng.range(.4, 3.4) : 0, vy: burst ? rng.range(5.4, 9.6) : 0, vz: burst ? rng.range(-1.5, 1.8) : 0, fall: rng.range(1.1, 1.9), sway: rng.range(.2, .55), phase: rng.range(0, 6.3) };

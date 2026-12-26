@@ -26,6 +26,8 @@ import {
   COLLIDE_COOLDOWN, COLLIDE_LOUD_SPEED, COLLIDE_MIN_SPEED, COUNTDOWN, MAX_EVENTS,
   RaceSim, type MarbleState, type SimOptions,
 } from './raceSim.ts';
+import { DRIVE, type Drive } from './cast.ts';
+import { PIT_STOPS, isOpen, type Hazard, type PitStop } from './hazards.ts';
 import { clamp } from './vec3.ts';
 
 /** These ARE simulation version 3. Changing one changes every race made with it. */
@@ -84,6 +86,25 @@ const LUCK_KEEP = decay(PACK.luckDecay), LINE_KEEP = decay(PACK.lineDecay), SPEL
 
 /** The random side of a marble: quick luck, slow spells and the line it fancies. */
 export interface Mood { spell: number; line: number; rng: Rng }
+/** From simulation v5 on: a rival's leanings, as the numbers the integrator uses. */
+export interface Manner { even: number; early: number; straight: number; line: number; reach: number; gap: number; luck: number }
+/** `even` was fitted on ordinary courses; the split course needs about half of it. */
+export const mannerOf = (d: Drive | undefined, share = 1): Manner | null => d ? {
+  even: d.even * share, early: DRIVE.early * d.early, straight: DRIVE.straight * d.straight, line: 1 + DRIVE.wander * d.wander,
+  reach: PACK.passReach * (1 + DRIVE.reach * d.daring), gap: .82 - DRIVE.daring * d.daring, luck: 1 + DRIVE.luck * d.luck,
+} : null;
+/** 1 on a straight, down to -1 in a tight bend. */
+const openness = (bend: number): number => clamp(1 - Math.abs(bend) * 14, -1, 1);
+const averages = new WeakMap<PackCourse, number>();
+/** What a manner is worth here, m/s^2. Over a whole course it adds up to nothing. */
+export function mannerPush(manner: Manner, course: PackCourse, bend: number, progress: number): number {
+  let mean = averages.get(course);
+  if (mean === undefined) { mean = 0; for (const b of course.bend) mean += openness(b); mean = rounded(mean / course.bend.length, 1e-6); averages.set(course, mean); }
+  return manner.even + manner.early * clamp(1.5 - 3 * progress, -1, 1) + manner.straight * (openness(bend) - mean);
+}
+/** Whether a marble is on a patch. `across` runs from -1 to 1. */
+export const onPatch = (h: Hazard, s: number, across: number, raceTime: number): boolean => s > h.from && s < h.to && across - h.at < h.half && h.at - across < h.half && isOpen(h, raceTime);
+
 export function advanceMood(m: { wander: number; rng: Rng }, mood: Mood): void {
   m.wander = clamp((m.wander + (m.rng.next() * 2 - 1) * PACK.luckDrive * DT) * LUCK_KEEP, -PACK.luckLimit, PACK.luckLimit);
   mood.spell = clamp((mood.spell + (mood.rng.next() * 2 - 1) * PACK.spellDrive * DT) * SPELL_KEEP, -PACK.spellLimit, PACK.spellLimit);
@@ -150,7 +171,11 @@ interface Rider extends Mood {
   /** Side it is passing on (-1, 0, 1), whom, and until when it is committed. */
   side: number; target: number; until: number;
   mu: number; cd: number; lightness: number;
+  /** From v5 on. `stage`: 0 on its way to its bay, 1 standing, 2 leaving, 3 done. `aside`: 0 on the road, 1 in the bay. */
+  manner: Manner | null; stage: number; standsUntil: number; aside: number;
 }
+/** Smooth step from basic operations only. */
+const ease = (from: number, to: number, x: number): number => { const t = clamp((x - from) / (to - from), 0, 1); return t * t * (3 - 2 * t); };
 
 export class PackSim extends RaceSim {
   private readonly riders: Rider[];
@@ -162,10 +187,13 @@ export class PackSim extends RaceSim {
   private readonly sideStep: number;
   /** Front to back. Kept between steps: the field is almost sorted already. */
   private readonly order: MarbleState[];
+  private readonly hazards: readonly Hazard[];
+  private readonly pits: PitStop | null;
 
   constructor(spec: RaceSpec, track?: Track, options: SimOptions = {}) {
     super(spec, track, options);
     this.course = packCourse(this.track.table);
+    this.hazards = spec.hazards ?? []; this.pits = spec.pits ?? null;
     this.finishAt = rounded(this.track.finishS, 1e-6);
     this.ride = this.track.tubeRadius - RADIUS - 0.05;
     let low = 0, high = PACK.maxAngle * 2;
@@ -174,7 +202,7 @@ export class PackSim extends RaceSim {
     this.riders = spec.marbles.map((m) => ({
       angle: (m.slot % 2 === 0 ? 1 : -1) * PACK.gridAngle, turn: 0, line: 0, spell: 0, goal: 0, drag: 1,
       side: 0, target: -1, until: 0, mu: m.mu, cd: m.cd, lightness: 1 / m.mass,
-      rng: stream(spec.simSeed, SIM_STREAMS.line(m.id)),
+      rng: stream(spec.simSeed, SIM_STREAMS.line(m.id)), manner: mannerOf(m.drive), stage: 0, standsUntil: 0, aside: 0,
     }));
     for (const m of this.marbles) m.s = 3 - Math.floor(spec.marbles[m.id].slot / 2) * PACK.gridRow;
     this.order = this.marbles.slice().sort((a, b) => b.s - a.s || a.id - b.id);
@@ -182,6 +210,32 @@ export class PackSim extends RaceSim {
 
   override theta(id: number): number {
     return this.riders[id].angle;
+  }
+
+  /** Metres a marble stands beside the road, in its pit. 0 on the road. */
+  override besideRoad(id: number): number {
+    return this.pits ? this.riders[id].aside * PIT_STOPS.out * this.pits.side : 0;
+  }
+
+  /** Metres across from one marble to another, bays included. */
+  private apart(from: MarbleState, to: MarbleState): number {
+    const across = this.across(this.riders[from.id].angle, this.riders[to.id].angle);
+    return this.pits ? across + this.besideRoad(to.id) - this.besideRoad(from.id) : across;
+  }
+
+  /** Brakes for its own bay, stands, and is pushed off again. Returns extra acceleration. */
+  private pit(m: MarbleState, rider: Rider): number {
+    const pits = this.pits!, bay = pits.first + pits.step * m.id, left = bay - m.s;
+    if (rider.stage === 0) {
+      rider.aside = ease(5.5, .8, left);
+      if (left > 0) { const most = Math.sqrt(2 * PIT_STOPS.brake * left) + .12; if (m.v > most) m.v = most; }
+      if (left <= .03) { m.s = bay; m.v = 0; rider.stage = 1; rider.standsUntil = this.time + pits.hold[m.id]; this.emit({ t: this.time, kind: 'pit', marbleId: m.id }); }
+      return 0;
+    }
+    if (rider.stage === 1) { if (this.time < rider.standsUntil) { m.v = 0; return -1e9; } rider.stage = 2; }
+    rider.aside = 1 - ease(.8, 6.5, -left);
+    if (rider.aside <= 0) rider.stage = 3;
+    return m.v < PIT_STOPS.launchTo ? PIT_STOPS.launch : 0;
   }
 
   private bendAt(s: number): number {
@@ -242,8 +296,8 @@ export class PackSim extends RaceSim {
     for (let i = index - 1; i >= 0; i--) {
       const gap = order[i].s - m.s;
       if (gap > PACK.shelterReach) break;
-      const apart = Math.abs(this.across(rider.angle, riders[order[i].id].angle));
-      if (!ahead && gap < PACK.passReach && apart < DIAMETER * 1.02) ahead = order[i];
+      const apart = Math.abs(this.apart(m, order[i]));
+      if (!ahead && gap < (rider.manner?.reach ?? PACK.passReach) && apart < DIAMETER * 1.02) ahead = order[i];
       shelter = Math.max(shelter, clamp((PACK.shelterReach - gap) / (PACK.shelterReach - PACK.shelterFull), 0, 1) * clamp(PACK.shelterWidth - apart / DIAMETER, 0, 1));
     }
     rider.drag = 1 - shelter * PACK.shelter;
@@ -270,9 +324,9 @@ export class PackSim extends RaceSim {
       if (gap > -DIAMETER && gap < PACK.passReach) return this.beside(rider.target, rider.side);
     }
     rider.side = 0;
-    if (!ahead || ahead.finished || m.v < ahead.v - .5) return rider.line;
+    if (!ahead || ahead.finished || m.v < ahead.v - .5) return rider.manner ? rider.line * rider.manner.line : rider.line;
     const upTo = ahead.s - m.s + DIAMETER, bend = this.bendAt(m.s + 4);
-    let best = .82;
+    let best = rider.manner?.gap ?? .82;
     for (let way = -1; way <= 1; way += 2) {
       const angle = this.beside(ahead.id, way);
       // The inside of the coming bend is shorter, and changing sides costs time.
@@ -296,13 +350,19 @@ export class PackSim extends RaceSim {
     const sin = sine(rider.angle), cos = cosine(rider.angle);
 
     advanceMood(m, rider);
-    const forward = -ROLL * slope - rider.mu * m.v - rider.cd * rider.drag * m.v * m.v +
-      (m.finished ? -PHYSICS.brake * m.v : luckAt(m, rider));
+    let forward = -ROLL * slope - rider.mu * m.v - rider.cd * rider.drag * m.v * m.v +
+      (m.finished ? -PHYSICS.brake * m.v : rider.manner ? luckAt(m, rider) * rider.manner.luck : luckAt(m, rider)), grip = 1, drift = 0;
+    if (rider.manner && !m.finished) {
+      forward += mannerPush(rider.manner, course, bend, m.s / this.finishAt);
+      for (const h of this.hazards) if (onPatch(h, m.s, rider.angle / PACK.maxAngle, this.raceTime)) { forward += h.push * clamp((m.v - 1.5) / 5, h.push < 0 ? 0 : .4, 1); grip = h.grip; drift = h.drift ?? 0; }
+      if (this.pits && rider.stage < 3) forward += this.pit(m, rider);
+    }
     m.v = Math.max(0, m.v + forward * DT);
 
     // Across the track: back to the bottom, out of the bend, and towards its line.
     const sideways = -PACK.bowl * ROLL * sin - PACK.bowl * PHYSICS.rollingFactor * m.v * m.v * bend * cos;
-    rider.turn += (sideways / this.ride + (m.finished ? 0 : PACK.steer * (rider.goal - rider.angle)) - PACK.sideDrag * rider.turn) * DT;
+    rider.turn += (sideways / this.ride + (m.finished ? 0 : PACK.steer * grip * (rider.goal - rider.angle)) - PACK.sideDrag * grip * rider.turn) * DT;
+    if (drift !== 0) rider.turn += drift / this.ride * DT;
     rider.angle += rider.turn * DT;
     if (rider.angle > PACK.maxAngle || rider.angle < -PACK.maxAngle) {
       rider.angle = clamp(rider.angle, -PACK.maxAngle, PACK.maxAngle);
@@ -327,7 +387,9 @@ export class PackSim extends RaceSim {
       for (let i = order.length - 1; i > 0; i--) for (let j = i - 1; j >= 0; j--) {
         const a = order[i], b = order[j];
         if (b.s - a.s > reach) break;
-        const ra = riders[a.id], rb = riders[b.id], across = this.across(ra.angle, rb.angle);
+        const ra = riders[a.id], rb = riders[b.id], across = this.apart(a, b);
+        // Whoever stands in a bay is not in anyone's way.
+        if (ra.stage === 1 || rb.stage === 1) continue;
         if (across * across >= limit) continue;
         const stretch = 1 - this.bendAt((a.s + b.s) / 2) * this.ride * sine((ra.angle + rb.angle) / 2);
         const along = (b.s - a.s) * stretch, squared = along * along + across * across;

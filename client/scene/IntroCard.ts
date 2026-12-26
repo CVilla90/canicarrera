@@ -6,7 +6,7 @@ import { CanvasTexture, Group, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial
 import { INTRO } from '@shared/ceremony.ts';
 import { STRINGS, type Lang } from '../i18n.ts';
 import { introLayout } from './Ceremony.ts';
-import { rivalFor } from './RivalRoster.ts';
+import { rivalFor, type Entry } from './RivalRoster.ts';
 
 export interface IntroCard { group: Group; update: (age: number, visible: boolean) => void; resize: (aspect: number, fov: number) => void; setLanguage: (lang: Lang) => void; dispose: () => void }
 const TITLE = [1600, 256] as const, NAME = [512, 128] as const;
@@ -18,7 +18,7 @@ function board(width: number, height: number): { canvas: HTMLCanvasElement; ctx:
   const map = new CanvasTexture(canvas); map.colorSpace = SRGBColorSpace; map.minFilter = LinearMipmapLinearFilter; return { canvas, ctx, map };
 }
 
-export function buildIntroCard(seed: string, ids: readonly number[]): IntroCard {
+export function buildIntroCard(race: Entry, ids: readonly number[]): IntroCard {
   const group = new Group(), plane = new PlaneGeometry(1, 1); group.name = 'intro-card'; group.visible = false;
   const layer = (map: CanvasTexture, name: string): Mesh<PlaneGeometry, MeshBasicMaterial> => { const mesh = new Mesh(plane, new MeshBasicMaterial({ map, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false })); mesh.name = name; mesh.renderOrder = 9_100; mesh.frustumCulled = false; group.add(mesh); return mesh; };
   const heading = board(...TITLE), title = layer(heading.map, 'intro-title'); let lang: Lang = 'es';
@@ -28,7 +28,7 @@ export function buildIntroCard(seed: string, ids: readonly number[]): IntroCard 
     ctx.fillText(text, w / 2, h * .47); heading.map.needsUpdate = true;
   }; write();
   const names = ids.map((id) => {
-    const rival = rivalFor(seed, id), { ctx, map } = board(...NAME), [w, h] = NAME; ctx.fillStyle = 'rgba(7,16,20,.88)'; ctx.beginPath(); ctx.roundRect(6, 6, w - 12, h - 12, 56); ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = rival.color; ctx.stroke();
+    const rival = rivalFor(race, id), { ctx, map } = board(...NAME), [w, h] = NAME; ctx.fillStyle = 'rgba(7,16,20,.88)'; ctx.beginPath(); ctx.roundRect(6, 6, w - 12, h - 12, 56); ctx.fill(); ctx.lineWidth = 8; ctx.strokeStyle = rival.color; ctx.stroke();
     ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillStyle = '#fff8e7'; ctx.font = '800 74px Arial, sans-serif'; ctx.fillText(rival.name, w / 2, h * .54, w - 70); map.needsUpdate = true; return layer(map, `intro-name-${id}`);
   });
   return {

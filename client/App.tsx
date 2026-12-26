@@ -1054,6 +1054,7 @@ export function App(): React.ReactElement {
                   <ResultsCard
                     standings={snapshot.standings}
                     metrics={race.metrics}
+                    lang={lang}
                     t={t}
                     busy={busy}
                     onExport={() => {

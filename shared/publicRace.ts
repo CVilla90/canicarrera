@@ -1,8 +1,9 @@
 /** Public race variants. A graph is never treated as a single spline. */
 import { THEMES, themeOf } from './audio/themes.ts';
 import { caveEntry, wildCalls } from './audio/wildScore.ts';
-import { isSplitGenerator, type ArchetypeName, type GeneratorVersion, type PaletteName, type RaceSpec, type SplitGenerator } from './spec.ts';
-import { evenField, generateSpec } from './generator.ts';
+import { isSplitGenerator, simVersionOf, type ArchetypeName, type GeneratorVersion, type PaletteName, type RaceSpec, type SplitGenerator } from './spec.ts';
+import { evenField, generateSpec, withCast } from './generator.ts';
+import { placeHazards } from './hazards.ts';
 import type { GraphRaceSpec } from './graphSim.ts';
 import { createGraphSim } from './graphPackSim.ts';
 import { generateSplitTrack } from './splitGenerator.ts';
@@ -13,7 +14,7 @@ import { buildScore, type ScoreOptions } from './audio/score.ts';
 import { buildGraphScore } from './audio/graphScore.ts';
 import { PUBLIC_WORLD_NAMES } from './palette.ts';
 import { stream } from './rng.ts';
-import type { Cubic3, Point3, SplitTrackSpec } from './trackGraph.ts';
+import { buildTrackGraph, type Cubic3, type Point3, type SplitTrackSpec } from './trackGraph.ts';
 import { curate } from './curate.ts';
 
 export type PublicArchetypeName = ArchetypeName | 'bifurcacion';
@@ -26,7 +27,7 @@ export class RaceGenerationError extends Error {
   constructor(message='No readable complete branch layout for this seed'){super(message);this.name='RaceGenerationError';}
 }
 export function isGraphRace(spec:PublicRaceSpec): spec is PublicGraphRaceSpec {
-  return isSplitGenerator(spec.generator) && spec.version===(spec.generator===9?4:2) && 'kind' in spec.track && spec.track.kind==='split';
+  return isSplitGenerator(spec.generator) && spec.version===simVersionOf(spec.generator) && 'kind' in spec.track && spec.track.kind==='split';
 }
 
 /** Public g5 keeps the split itself compact; only its final common edge grows.
@@ -55,10 +56,10 @@ function earlierSplit(track:SplitTrackSpec,factor:number):SplitTrackSpec {
 
 export function generateRaceSpec(seed:string, options:PublicGenerateOptions={}):PublicRaceSpec {
   if(!isSplitGenerator(options.generator) && options.archetype!=='bifurcacion') return generateSpec(seed,{...options,generator:options.generator,archetype:options.archetype});
-  if(!isSplitGenerator(options.generator) || options.archetype!=='bifurcacion') throw Error('Branches require generator 5 or 9 and bifurcacion');
-  const generator=options.generator,version=generator===9?4:2;
+  if(!isSplitGenerator(options.generator) || options.archetype!=='bifurcacion') throw Error('Branches require generator 5, 9 or 11 and bifurcacion');
+  const generator=options.generator,version=simVersionOf(generator);
   const palette=options.palette??stream(seed,'meta/public-graph-world').pick(PUBLIC_WORLD_NAMES);
-  const drawn=generateSpec(seed,{generator:4,palette,archetype:'descenso'}).marbles,marbles=generator===9?evenField(drawn):drawn;
+  const drawn=generateSpec(seed,{generator:4,palette,archetype:'descenso'}).marbles,even=generator>=9?evenField(drawn):drawn,marbles=generator===11?withCast(even,seed,palette):even;
   for(let attempt=0;attempt<12;attempt++) {
     let track=generateSplitTrack(attempt===0?seed:`${seed}/layout/${attempt}`);
     const raw:PublicGraphRaceSpec={version,generator,seed,simSeed:options.simSeed??seed,track,marbles,palette,archetype:'bifurcacion'};
@@ -72,10 +73,17 @@ export function generateRaceSpec(seed:string, options:PublicGenerateOptions={}):
       if(Math.abs(duration-target)<.35)break;
       extra=Math.max(40,extra*(target-baseline)/Math.max(.1,duration-baseline));
     }
+    if(generator===11)spec=withHazards(spec);
     const candidate=evaluateGraphRace(spec);
     if(candidate.eligible)return spec;
   }
   throw new RaceGenerationError();
+}
+
+/** Patches go on the roads everyone shares, never where the route is chosen. */
+function withHazards(spec:PublicGraphRaceSpec):PublicGraphRaceSpec {
+  const graph=buildTrackGraph(spec.track),approach=graph.approach.length,exit=graph.finishLocalS;
+  return {...spec,hazards:placeHazards(spec.seed,spec.palette,[{from:approach*.2,to:approach-24,edge:graph.approach.spec.id},{from:22,to:exit*.9,edge:graph.exit.spec.id}])};
 }
 
 export function simulateRace(spec:PublicRaceSpec, trace=true):PublicRaceSummary {

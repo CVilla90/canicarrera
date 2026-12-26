@@ -1,10 +1,10 @@
 /** Shared smooth geometry, integrated patterns and flat-road contact shadows. */
 import {
-  BufferAttribute, BufferGeometry, CanvasTexture, Color, Group, Mesh, MeshBasicMaterial,
+  BufferAttribute, BufferGeometry, CanvasTexture, Group, Mesh, MeshBasicMaterial,
   MeshPhysicalMaterial, MeshStandardMaterial, SphereGeometry,
   SRGBColorSpace, DoubleSide, DynamicDrawUsage, RepeatWrapping,
 } from 'three';
-import type { RaceSpec, MarbleSpec } from '@shared/spec.ts';
+import type { RaceSpec } from '@shared/spec.ts';
 import { PHYSICS } from '@shared/spec.ts';
 import type { TrackStyle } from '@shared/palette.ts';
 import type { Track } from '@shared/track.ts';
@@ -12,62 +12,50 @@ import type { TrackGraph } from '@shared/trackGraph.ts';
 import { graphRoadSurface } from '@shared/graphSurface.ts';
 import type { RenderPreset } from '../render/presets.ts';
 import { makeGlass, type MarbleProbes } from '../render/MarbleProbes.ts';
-import { marblePattern, patternValue } from './MarbleAppearance.ts';
-import { rivalFor } from './RivalRoster.ts';
+import type { RivalName } from '@shared/cast.ts';
+import { skinOf, texel } from './MarbleSkins.ts';
+import { rivalFor, rivalNamed } from './RivalRoster.ts';
 import { drawRivalEmblem } from './RivalEmblem.ts';
 import { writeRoadShadow, writeChannelShadow, CHANNEL_SHADOW_VERTICES, ROAD_SHADOW_VERTICES } from './TrackPresentation.ts';
 
-interface MarbleMaps { color: CanvasTexture; surface: CanvasTexture }
-function patternMap(seed:string,marble:MarbleSpec,width:number):MarbleMaps {
-  const canvas=document.createElement('canvas');canvas.width=width;canvas.height=width/2;
-  const ctx=canvas.getContext('2d')!,pixels=ctx.createImageData(width,width/2);
-  const relief=document.createElement('canvas');relief.width=width;relief.height=width/2;
-  const reliefCtx=relief.getContext('2d')!,surfacePixels=reliefCtx.createImageData(width,width/2);
-  const pattern=marblePattern(seed,marble.id);
-  const rival=rivalFor(seed,marble.id),base=new Color(rival.base),accent=new Color(rival.accent),ink=new Color(rival.ink),color=new Color();
-  const stamp=document.createElement('canvas');stamp.width=stamp.height=192;
-  const stampCtx=stamp.getContext('2d')!;
-  drawRivalEmblem(stampCtx,{...rival,ink:'#ffffff'},96,96,168);
-  const mask=stampCtx.getImageData(0,0,192,192).data;
-  for(let py=0;py<canvas.height;py++)for(let px=0;px<width;px++) {
-    const phi=(px===width-1?0:px/(width-1))*Math.PI*2,theta=py/(canvas.height-1)*Math.PI;
-    const x=-Math.cos(phi)*Math.sin(theta),y=Math.cos(theta),z=Math.sin(phi)*Math.sin(theta);
-    const u=x*Math.cos(pattern.phase)+z*Math.sin(pattern.phase),v=z*Math.cos(pattern.phase)-x*Math.sin(pattern.phase);
-    const flow=Math.sin(u*5.2+y*3.5+rival.flow*Math.sin(v*3.1-y*2.2));
-    const ribbon=Math.pow(.5+.5*flow,8),mark=patternValue(pattern,x,y,z);
-    // Different-scale swirls and an off-centre broken orbit make spin legible.
-    const axis=.81*y+.44*x+.2*z,orbit=Math.abs(axis-.36);
-    const pinstripe=(1-smooth(.012,.028,orbit))*smooth(-.45,-.2,v);
-    const fleck=Math.pow(Math.max(0,Math.sin(x*73+y*51)*Math.sin(z*67-x*39)),22)*.08;
-    color.copy(base).multiplyScalar(.73+.28*(.5+.5*flow)).lerp(accent,ribbon*.7+mark*.16+fleck);
-    color.lerp(ink,pinstripe*.65);
-    // Four spherical inlays: no floating decals, no extra draws, no UV seams.
-    let emblem=0;
-    for(let face=0;face<4;face++) {
-      const angle=face*Math.PI/2,front=x*Math.sin(angle)+z*Math.cos(angle);
-      if(front<.76)continue;
-      const side=x*Math.cos(angle)-z*Math.sin(angle);
-      const sx=(side/.63*.5+.5)*191,sy=(.5-y/.63*.5)*191;
-      if(sx>=0&&sx<191&&sy>=0&&sy<191) {
-        const ix=Math.floor(sx),iy=Math.floor(sy),fx=sx-ix,fy=sy-iy;
-        const alpha=(dx:number,dy:number)=>mask[((iy+dy)*192+ix+dx)*4+3]/255;
-        const top=alpha(0,0)*(1-fx)+alpha(1,0)*fx,bottom=alpha(0,1)*(1-fx)+alpha(1,1)*fx;
-        emblem=Math.max(emblem,top*(1-fy)+bottom*fy);
+interface MarbleMaps { color: CanvasTexture; surface: CanvasTexture; light: CanvasTexture | null }
+/** Painted once for each rival and size: a rival looks the same in every race. */
+const PAINTED = new Map<string, { color: Uint8ClampedArray; surface: Uint8ClampedArray; light: Uint8ClampedArray | null }>();
+function paintSkin(name: RivalName, width: number) {
+  const key = `${name}:${width}`, had = PAINTED.get(key); if (had) return had;
+  const height = width / 2, skin = skinOf(name), t = texel(), color = new Uint8ClampedArray(width * height * 4), surface = new Uint8ClampedArray(width * height * 4), light = skin.glow ? new Uint8ClampedArray(width * height * 4) : null;
+  const size = width > 512 ? 512 : 192, last = size - 1, stamp = document.createElement('canvas'); stamp.width = stamp.height = size; const ink = stamp.getContext('2d')!;
+  drawRivalEmblem(ink, { ...rivalNamed(name), ink: '#ffffff' }, size / 2, size / 2, size * .875); const mask = ink.getImageData(0, 0, size, size).data;
+  const around = Array.from({ length: width }, (_, px) => { const phi = (px === width - 1 ? 0 : px / (width - 1)) * Math.PI * 2; return [-Math.cos(phi), Math.sin(phi)]; });
+  for (let py = 0; py < height; py++) for (let px = 0, theta = py / (height - 1) * Math.PI, y = Math.cos(theta), level = Math.sin(theta); px < width; px++) {
+    const x = around[px][0] * level, z = around[px][1] * level, ax = Math.abs(x), az = Math.abs(z);
+    // Four spherical inlays, one on each side: no floating decals, no extra draws, no UV seams.
+    let emblem = 0;
+    if (ax > .76 || az > .76) {
+      const side = ax > az ? (x > 0 ? -z : z) : (z > 0 ? x : -x), sx = (side / .6 * .5 + .5) * last, sy = (.5 - y / .6 * .5) * last;
+      if (sx >= 0 && sx < last && sy >= 0 && sy < last) {
+        const ix = Math.floor(sx), iy = Math.floor(sy), fx = sx - ix, fy = sy - iy, k = (iy * size + ix) * 4 + 3, down = size * 4;
+        emblem = ((mask[k] * (1 - fx) + mask[k + 4] * fx) * (1 - fy) + (mask[k + down] * (1 - fx) + mask[k + down + 4] * fx) * fy) / 255;
       }
     }
-    color.lerp(ink,emblem*.96).convertLinearToSRGB();
-    const offset=(py*width+px)*4;
-    pixels.data.set([color.r*255,color.g*255,color.b*255,255],offset);
-    // R = minute engraved relief, G = roughness. Linear data, shared by both maps.
-    surfacePixels.data.set([128+emblem*34+pinstripe*13,185-ribbon*35-emblem*55,0,255],offset);
+    skin.paint(x, y, z, emblem, t); const o = (py * width + px) * 4;
+    t.color.convertLinearToSRGB(); color[o] = t.color.r * 255; color[o + 1] = t.color.g * 255; color[o + 2] = t.color.b * 255; color[o + 3] = 255;
+    // R = engraved relief, G = roughness. Linear data, shared by both maps.
+    surface[o] = t.relief * 255; surface[o + 1] = t.rough * 255; surface[o + 3] = 255;
+    if (light) { t.light.convertLinearToSRGB(); light[o] = t.light.r * 255; light[o + 1] = t.light.g * 255; light[o + 2] = t.light.b * 255; light[o + 3] = 255; }
   }
-  ctx.putImageData(pixels,0,0);
-  reliefCtx.putImageData(surfacePixels,0,0);
-  const map=new CanvasTexture(canvas);map.colorSpace=SRGBColorSpace;map.wrapS=RepeatWrapping;map.anisotropy=4;
-  const surface=new CanvasTexture(relief);surface.wrapS=RepeatWrapping;surface.anisotropy=4;
-  return {color:map,surface};
+  const made = { color, surface, light }; PAINTED.set(key, made); return made;
 }
-const smooth=(a:number,b:number,x:number)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
+function mapsOf(name: RivalName, width: number): MarbleMaps {
+  const painted = paintSkin(name, width), texture = (data: Uint8ClampedArray, srgb: boolean): CanvasTexture => {
+    const canvas = document.createElement('canvas'); canvas.width = width; canvas.height = width / 2; const ctx = canvas.getContext('2d')!, image = ctx.createImageData(width, width / 2); image.data.set(data); ctx.putImageData(image, 0, 0);
+    const map = new CanvasTexture(canvas); if (srgb) map.colorSpace = SRGBColorSpace; map.wrapS = RepeatWrapping; map.anisotropy = 4; return map;
+  };
+  return { color: texture(painted.color, true), surface: texture(painted.surface, false), light: painted.light && texture(painted.light, true) };
+}
+/** Pixels around a marble. Close-ups of a film ask for more. */
+export const MARBLE_PIXELS = { ligero: 256, normal: 512 };
+const pixelsOf = (preset: RenderPreset): number => preset.id === 'ligero' ? MARBLE_PIXELS.ligero : MARBLE_PIXELS.normal;
 
 function softShadow():CanvasTexture {
   const canvas=document.createElement('canvas');canvas.width=canvas.height=64;
@@ -92,9 +80,9 @@ export class MarbleSet {
   constructor(private readonly spec:Pick<RaceSpec, 'seed' | 'marbles'>,preset:RenderPreset,private readonly style:TrackStyle,
     private readonly probes?:MarbleProbes['uniforms']) {
     this.preset=preset;this.geometry=this.makeGeometry(preset);
-    this.maps=spec.marbles.map(m=>patternMap(spec.seed,m,preset.id==='ligero'?256:512));
+    this.maps=spec.marbles.map(m=>mapsOf(rivalFor(spec,m.id).name,pixelsOf(preset)));
     this.meshes=spec.marbles.map((m,i)=>{
-      const rival=rivalFor(spec.seed,m.id);
+      const rival=rivalFor(spec,m.id);
       const mesh=new Mesh(this.geometry,this.material(i,preset));mesh.name=`marble-${m.id}-${rival.name.toLowerCase()}`;
       mesh.userData.rival=rival;
       this.group.add(mesh);return mesh;
@@ -126,18 +114,15 @@ export class MarbleSet {
     return new SphereGeometry(PHYSICS.marbleRadius,w,h);
   }
   private material(index:number,p:RenderPreset):MeshStandardMaterial {
-    const rival=rivalFor(this.spec.seed,this.spec.marbles[index].id),maps=this.maps[index];
-    const options={map:maps.color,color:0xffffff,metalness:p.env?rival.metalness:Math.min(.15,rival.metalness),
-      roughness:p.glossyMarbles?.25:.36,roughnessMap:maps.surface,
-      bumpMap:p.id==='ligero'?null:maps.surface,bumpScale:.0008,
-      envMapIntensity:p.env?1.35:0};
-    if(p.marbleReflections&&this.probes) {
-      const glass=new MeshPhysicalMaterial({map:maps.color,metalness:rival.metalness*.55,roughness:.34,envMapIntensity:1.1,
-        clearcoat:1,clearcoatRoughness:.025});
-      makeGlass(glass,this.probes);return glass;
-    }
-    return p.id==='ligero'?new MeshStandardMaterial(options):new MeshPhysicalMaterial({...options,
-      clearcoat:p.glossyMarbles?1:.85,clearcoatRoughness:p.glossyMarbles?.065:.11});
+    const skin=skinOf(rivalFor(this.spec,this.spec.marbles[index].id).name),maps=this.maps[index],coat=skin.clearcoat??1;
+    // Roughness comes from the skin's own map, softened on phones without reflections.
+    const options={map:maps.color,roughnessMap:maps.surface,roughness:p.env?1:1.15,bumpMap:p.id==='ligero'?null:maps.surface,bumpScale:.0011*(skin.bump??1),
+      metalness:p.env?skin.metalness:Math.min(.15,skin.metalness),envMapIntensity:p.env?1.2:0,...(maps.light?{emissive:0xffffff,emissiveMap:maps.light,emissiveIntensity:skin.glow}:{})};
+    if(p.id==='ligero')return new MeshStandardMaterial(options);
+    const material=new MeshPhysicalMaterial({...options,clearcoat:p.glossyMarbles?coat:coat*.85,clearcoatRoughness:p.marbleReflections&&this.probes?.025:p.glossyMarbles?.065:.11,
+      iridescence:skin.iridescence??0,iridescenceIOR:1.7,iridescenceThicknessRange:[220,480]});
+    if(p.marbleReflections&&this.probes)makeGlass(material,this.probes,Boolean(skin.clear));
+    return material;
   }
   setPreset(preset:RenderPreset):void {
     if(preset.id===this.preset.id)return;
@@ -145,13 +130,13 @@ export class MarbleSet {
     const resize=(preset.id==='ligero')!==(this.preset.id==='ligero');
     if(resize) {
       this.disposeMaps();
-      this.maps=this.spec.marbles.map(m=>patternMap(this.spec.seed,m,preset.id==='ligero'?256:512));
+      this.maps=this.spec.marbles.map(m=>mapsOf(rivalFor(this.spec,m.id).name,pixelsOf(preset)));
     }
     this.meshes.forEach((mesh,i)=>{(mesh.material as MeshStandardMaterial).dispose();mesh.material=this.material(i,preset);mesh.geometry=this.geometry;});
     const wet=this.wet;this.wet=0;this.setWet(wet);
     oldGeometry.dispose();this.preset=preset;this.syncShadow();
   }
-  private disposeMaps():void {this.maps.forEach(m=>{m.color.dispose();m.surface.dispose();});}
+  private disposeMaps():void {this.maps.forEach(m=>{m.color.dispose();m.surface.dispose();m.light?.dispose();});}
   updateContacts(marbles: readonly {s:number;lateral:number}[],track:Track):void {
     if(!this.shadow?.visible)return;
     const positions=this.shadowGeometry.getAttribute('position') as BufferAttribute;

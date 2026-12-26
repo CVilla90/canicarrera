@@ -1,6 +1,7 @@
 import type { RaceMetrics } from '@shared/spec.ts';
 import type { StandingRow } from '../scene/RaceScene.ts';
-import type { Translate } from '../i18n.ts';
+import { CAST, type RivalName } from '@shared/cast.ts';
+import type { Lang, Translate } from '../i18n.ts';
 import { formatFinish } from '../lib/format.ts';
 import { Panel } from './Panel.tsx';
 
@@ -14,6 +15,7 @@ import { Panel } from './Panel.tsx';
 export function ResultsCard({
   standings,
   metrics,
+  lang,
   t,
   onExport,
   onNewRace,
@@ -27,6 +29,7 @@ export function ResultsCard({
 }: {
   standings: StandingRow[];
   metrics: Pick<RaceMetrics,'duration'|'finishMargin'|'leadChanges'>;
+  lang: Lang;
   t: Translate;
   onExport: () => void;
   onNewRace: () => void;
@@ -40,6 +43,7 @@ export function ResultsCard({
 }): React.ReactElement {
   const podium = standings.slice(0, 3);
   const rest = standings.slice(3);
+  const winner = podium[0] && CAST[podium[0].name as RivalName];
 
   return (
     <Panel
@@ -89,6 +93,13 @@ export function ResultsCard({
           </li>
         ))}
       </ol>
+
+      {winner && (
+        <p className="mt-3 border-l-2 pl-3 text-[13px] leading-snug text-(--color-dim)" style={{ borderColor: podium[0].color }}>
+          <strong className="block text-[14px] text-(--color-ink)">{winner.title[lang]}</strong>
+          {winner.story[lang]}
+        </p>
+      )}
 
       {rest.length > 0 && (
         <ol start={4} className="mt-3 space-y-1 border-t border-(--color-rule) pt-3">
