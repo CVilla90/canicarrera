@@ -84,7 +84,8 @@ import type { Stage } from './Ceremony.ts';
 import type { TrackFrame } from '@shared/curve.ts';
 import { MarbleSet } from './Marbles.ts';
 import { rivalFor } from './RivalRoster.ts';
-import { buildWorld, buildChannelGeometry, buildKerbs, updateMotes, type WorldParts } from './World.ts';
+import { buildIceEdge } from './IceEdge.ts';
+import { buildWorld, buildChannelGeometry, CHANNEL_ARC, updateMotes, type WorldParts } from './World.ts';
 import { buildCharacters, updateCharacters, type CharacterCast } from './Characters.ts';
 import { buildAttribution, type AttributionParts } from './Attribution.ts';
 import { buildBroadcastOverlay, type BroadcastOverlay } from './BroadcastOverlay.ts';
@@ -1193,7 +1194,8 @@ export class RaceScene {
         const shell = new Mesh(buildChannelGeometry(track, track.tubeRadius + .2, tubular), outer);
         shell.name = 'magma-rock-outer-shell'; group.add(shell);
       }
-      if (palette.kerbs) group.add(buildKerbs(track, track.tubeRadius, palette.kerbA, palette.kerbB));
+      // Striped kerbs belong to Grand Prix; every other rim is made of its own place.
+      if (palette.name === 'glaciar') group.add(buildIceEdge(track, this.spec!.seed, CHANNEL_ARC));
       this.buildTrackFurniture(group, track, palette);
       this.scene.add(group);
       this.trackGroup = group;

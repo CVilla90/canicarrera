@@ -1,3 +1,4 @@
+import { BRAND } from '@shared/brand.ts';
 import type { SceneSnapshot } from '../scene/RaceScene.ts';
 import type { Translate } from '../i18n.ts';
 import { formatClock } from '../lib/format.ts';
@@ -27,7 +28,7 @@ export function Wordmark({
         {/* Smaller on a phone. This and the timing tower share the top row, and
             at 390 px the full-size wordmark does not leave room for both. */}
         <h1 className="u-wide text-[15px] leading-none font-extrabold italic tracking-[0.06em] roomy:text-[19px] roomy:tracking-[0.14em]">
-          CANICA<span style={{ color: 'var(--leader)' }}>RRERA</span>
+          {BRAND.logo[0]}<span style={{ color: 'var(--leader)' }}>{BRAND.logo[1]}</span>
         </h1>
         <p className="u-label mt-1.5">
           {/* A phone has room for one of the two, and the section is the one

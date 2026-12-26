@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 
+import { BRAND } from '@shared/brand.ts';
 import { simulateRace as simulate, buildRaceScore as buildScore, RaceGenerationError } from '@shared/publicRace.ts';
 import { isMusicGenre, musicGenreForSeed } from '@shared/audio/score.ts';
 import { readRaceLink, writeRaceLink, RaceInputError } from '@shared/raceLink.ts';
@@ -136,6 +137,8 @@ export function App(): React.ReactElement {
   // they close.
   const [audioSettings, setAudioSettings] = useState<AudioSettings>(loadSettings);
   const audioSettingsRef = useRef(audioSettings);
+  /** Sound is on but the browser still waits for a touch. The button says so. */
+  const [audioWaiting, setAudioWaiting] = useState(false);
   const [exportAudio, setExportAudio] = useState(true);
   const audioRef = useRef<AudioDirector | null>(null);
   if (!audioRef.current) audioRef.current = new AudioDirector(audioSettings);
@@ -657,6 +660,38 @@ export function App(): React.ReactElement {
     [audioSettings.enabled, audioSettings.genre, race],
   );
 
+  /** Joins the race in progress: the scene's clock is the score's clock. */
+  const joinAudio = useCallback((): void => {
+    const scene = sceneRef.current;
+    if (scene?.sim && scene.isRunning && !scene.snapshot()?.settled) audioRef.current?.start(scene.clock + scene.lead);
+  }, []);
+
+  /**
+   * A visitor who left the sound on comes back to a button that says "on", while the
+   * browser refuses to play anything before a touch. So the first touch or key
+   * anywhere starts it, and until then the button says what it is waiting for.
+   */
+  useEffect(() => {
+    const director = audioRef.current;
+    if (!audioSettings.enabled || !director || director.audible) { setAudioWaiting(false); return; }
+    const events = ['pointerdown', 'pointerup', 'click', 'keydown'] as const;
+    let done = false;
+    const forget = (): void => { done = true; events.forEach((name) => window.removeEventListener(name, hear, true)); };
+    const hear = (): void => {
+      void director.unlock().then((ready) => {
+        if (done) return;
+        setAudioWaiting(!ready);
+        if (!ready) return;
+        forget();
+        if (!director.isPlaying) joinAudio();
+      });
+    };
+    events.forEach((name) => window.addEventListener(name, hear, true));
+    // Some browsers trust a page the visitor uses often and allow it at once.
+    hear();
+    return forget;
+  }, [audioSettings.enabled, joinAudio]);
+
   /** Always one press away, whatever auto-next is set to. */
   const openSetup = useCallback((): void => {
     if (exportInFlight.current) return;
@@ -756,7 +791,7 @@ export function App(): React.ReactElement {
       resultBlobRef.current = result;
       setExportResult(result);
       setExportPhase('done');
-      downloadBlob(result.blob, `canicarrera-${race.spec.seed}-${quality.id}-${preset.id}.mp4`);
+      downloadBlob(result.blob, `${BRAND.file}-${race.spec.seed}-${quality.id}-${preset.id}.mp4`);
       track(
         'export_finished',
         {
@@ -960,6 +995,7 @@ export function App(): React.ReactElement {
               <TimingTower snapshot={snapshot} t={t} />
               <AudioPanel
                 settings={audioSettings}
+                waiting={audioWaiting}
                 onChange={changeAudio}
                 t={t}
                 extra={
@@ -1074,7 +1110,7 @@ export function App(): React.ReactElement {
                       if (result && race) {
                         downloadBlob(
                           result.blob,
-                          `canicarrera-${race.spec.seed}-${qualityId}-${presetId}.mp4`,
+                          `${BRAND.file}-${race.spec.seed}-${qualityId}-${presetId}.mp4`,
                         );
                       }
                     }}

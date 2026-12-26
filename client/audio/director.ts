@@ -113,6 +113,11 @@ export class AudioDirector {
     return this.playing;
   }
 
+  /** True once the browser really lets sound out. */
+  get audible(): boolean {
+    return this.ctx?.state === 'running';
+  }
+
   get enabled(): boolean {
     return this.settings.enabled;
   }
@@ -120,9 +125,9 @@ export class AudioDirector {
   /**
    * Creates or resumes the context.
    *
-   * **Must be called from inside a user gesture** the first time, or the context
-   * is created in a suspended state that never resumes. That is the whole reason
-   * this is a separate method rather than something the constructor does.
+   * Outside a user gesture most browsers leave the context suspended, and the
+   * promise of `resume()` then waits for a gesture, perhaps for ever. So this
+   * answers `false` after a moment; the caller tries again on the next touch.
    */
   async unlock(): Promise<boolean> {
     try {
@@ -135,7 +140,7 @@ export class AudioDirector {
         this.buses = createBuses(this.ctx, this.ctx.destination);
         applyMix(this.buses, this.settings);
       }
-      if (this.ctx.state === 'suspended') await this.ctx.resume();
+      if (this.ctx.state !== 'running') await Promise.race([this.ctx.resume(), new Promise((done) => setTimeout(done, 350))]);
       return this.ctx.state === 'running';
     } catch {
       this.ctx = null;

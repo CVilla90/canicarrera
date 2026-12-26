@@ -2,12 +2,13 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import tailwind from '@tailwindcss/vite';
 import { fileURLToPath } from 'node:url';
+import { BRAND } from './shared/brand.ts';
 
 const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
 
 export default defineConfig({
   root: here('./client'),
-  plugins: [react(), tailwind()],
+  plugins: [react(), tailwind(), { name: 'brand', transformIndexHtml: (html) => html.replaceAll('%BRAND%', BRAND.name) }],
   resolve: {
     alias: {
       '@shared': here('./shared'),

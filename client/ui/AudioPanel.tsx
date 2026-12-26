@@ -1,4 +1,4 @@
-import { useCallback, useState } from 'react';
+import { useCallback, useRef, useState } from 'react';
 
 import { isMusicGenre, MUSIC_GENRES, type MusicGenre } from '@shared/audio/score.ts';
 import type { AudioSettings } from '../audio/director.ts';
@@ -26,11 +26,14 @@ import { useEscape } from './Panel.tsx';
  */
 export function AudioPanel({
   settings,
+  waiting,
   onChange,
   extra,
   t,
 }: {
   settings: AudioSettings;
+  /** On, but the browser has not let any sound out yet. */
+  waiting: boolean;
   onChange: (next: AudioSettings) => void;
   extra: React.ReactNode;
   t: Translate;
@@ -41,7 +44,11 @@ export function AudioPanel({
 
   const set = (patch: Partial<AudioSettings>): void => onChange({ ...settings, ...patch });
 
-  const sound = settings.enabled ? t('audio.off') : t('audio.on');
+  // The press that lets the sound out must not also switch it off.
+  const waking = useRef(false);
+  const press = (): void => { waking.current = waiting; };
+  const audible = settings.enabled && !waiting;
+  const sound = waiting ? t('audio.waiting') : settings.enabled ? t('audio.off') : t('audio.on');
 
   return (
     // Two siblings, not one box: a `.slab` blurs what is behind it, and that
@@ -52,13 +59,15 @@ export function AudioPanel({
         <button
           type="button"
           className={`tap u-label gap-2 px-3 transition-colors hover:text-(--color-bone) ${settings.enabled ? 'text-(--color-bone)' : ''}`}
-          onClick={() => set({ enabled: !settings.enabled })}
-          aria-pressed={settings.enabled}
+          onPointerDown={press}
+          onKeyDown={press}
+          onClick={() => { if (waking.current) waking.current = false; else set({ enabled: !settings.enabled }); }}
+          aria-pressed={audible}
           aria-label={sound}
           title={sound}
         >
-          <Icon name={settings.enabled ? 'sound' : 'mute'} />
-          <span className="compact:hidden">{t('audio.label')}</span>
+          <Icon name={audible ? 'sound' : 'mute'} />
+          <span className={waiting ? '' : 'compact:hidden'}>{waiting ? sound : t('audio.label')}</span>
         </button>
         <button
           type="button"

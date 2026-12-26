@@ -208,7 +208,8 @@ const SURFACE = {
   rimIntensity: 0.18,
   exposure: 0.5,
   trackStyle: 'channel',
-  kerbs: true,
+  // Only Grand Prix has striped kerbs, and it draws its own on the flat road.
+  kerbs: false,
   kerbA: 0xd8382a,
   kerbB: 0xf4f4f0,
   characterCount: 7,
@@ -545,6 +546,7 @@ export const PALETTES: Record<PaletteName, Palette> = {
   grandprix: {
     ...SURFACE,
     trackStyle: 'road',
+    kerbs: true,
     name: 'grandprix',
     label: 'Grand Prix',
     trackColor: 0x34383d,

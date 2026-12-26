@@ -249,6 +249,7 @@ function surfaceFor(name: string, world: PaletteName): SurfaceKey | undefined {
   if (/magma-rock|magma-surface-channel|fork-rock-shell/.test(name)) return 'stone';
   if (/glaciar-surface-channel/.test(name)) return 'packedSnow';
   if (/graph-props-dunes|scenery-dunes/.test(name)) return 'dunes';
+  if (/-with-passage/.test(name)) return GROUND[world]; // grown over by whatever covers the land
   if (/mountain-with-passage|ridge-with-passage|volcano-crater-\d|mine-interior|ruin-|props-basalt|scenery-basalt|cliff|bank-stones|scenery-stone/.test(name)) return 'stone';
   return undefined;
 }

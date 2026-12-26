@@ -615,12 +615,14 @@ export function buildGlacierIceCaveLayout(
 export function buildJungleRuinLayout(
   track: Track,
   seed: string,
+  heightAt?: GroundHeightAt,
 ): JungleRuinLayout | null {
   const selection = chooseCandidate(
     track,
     seed,
     JUNGLE_RUIN_PROFILE,
     `${COSMETIC.setPieces}:jungle`,
+    heightAt,
   );
   if (!selection) return null;
   const { chosen, rng } = selection;

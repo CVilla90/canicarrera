@@ -1,13 +1,12 @@
 /**
- * Copy rendered inside the Three.js scene and therefore into exported videos.
- *
- * Keep this deliberately small and boring: changing the public name, credit,
- * or destination later should be a one-file edit rather than a hunt through
- * canvas drawing and renderer code. Trackside copy is user-configurable and
- * lives in `client/billboard.ts`; this object owns the outro card only.
+ * Copy drawn inside the scene, and therefore inside exported videos. It all comes
+ * from `shared/brand.ts`: change the name there, not here. Trackside copy is the
+ * user's own and lives in `client/billboard.ts`.
  */
+import { BRAND } from '@shared/brand.ts';
+
 export const VIDEO_ATTRIBUTION = {
-  brand: 'CANICARRERA',
-  credit: 'Rolling Rivals',
-  url: 'canicarrera.replit.app',
+  brand: BRAND.logo.join(''),
+  credit: BRAND.credit,
+  url: BRAND.url,
 } as const;

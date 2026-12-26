@@ -15,6 +15,8 @@ export interface TunnelMountainLayout {
   foundations: LayoutVec3[];
   propExclusion: PropExclusionZone;
 }
+/** How much wider the foot is than the middle, as a share. */
+const FOOT = .16;
 const dot = (a: LayoutVec3, b: LayoutVec3) => a.x*b.x+a.y*b.y+a.z*b.z;
 const sub = (a: LayoutVec3, b: LayoutVec3): LayoutVec3 => ({x:a.x-b.x,y:a.y-b.y,z:a.z-b.z});
 const normal = (v: LayoutVec3): LayoutVec3 => {
@@ -98,7 +100,10 @@ function buildMountainAtScale(track:Track,passage:Passage,heightAt:GroundHeightA
     const delta=sub(track.table.frameAt(s).p,origin), along=dot(delta,axis), margin=5.8+track.tubeRadius;
     if(along < -10-margin || along > length+10+margin) continue;
     const p=profileAt(along), half=(p.roof+p.depth)/2, bias=(p.roof-p.depth)/2;
-    if((dot(delta,side)/(p.width*1.1+margin))**2+((dot(delta,up)-bias)/(half*1.1+margin))**2<=1) return null;
+    const across=dot(delta,side)/(p.width*1.1+margin), above=dot(delta,up)-bias;
+    if(across**2+(above/(half*1.1+margin))**2<=1) return null;
+    // Below its middle the hill does not close in again: it stands on a wide foot.
+    if(above<0&&above>-half*1.1-margin&&Math.abs(across)<=1+FOOT) return null;
   }
   const positions:number[]=[], indices:number[]=[], foundations:LayoutVec3[]=[];
   const push=(p:LayoutVec3)=>{positions.push(p.x,p.y,p.z);};
@@ -115,7 +120,12 @@ function buildMountainAtScale(track:Track,passage:Passage,heightAt:GroundHeightA
       // Foot slopes extend in front of the portal while the crown retreats
       // behind it, so the hole is cut into a hillside rather than a flat cap.
       const shoulder=(-9+Math.min(13,9+length*.15)*Math.max(0,y))*Math.cos(i/sections*Math.PI);
-      push(point(i/sections*length+shoulder,x*outer,y*outer));
+      // An ellipse narrows towards the ground, and a hill on a narrow foot reads as
+      // a boulder set down on the grass. Below the middle the flanks fall straight
+      // and then spread.
+      const drop=bias-y*outer, low=Math.max(0,Math.min(1,drop/h));
+      const foot=drop>0&&Math.abs(x)>.12 ? Math.sign(x)*Math.max(Math.abs(x*outer),width*(1+FOOT*low)*Math.min(1,Math.abs(x)*2.2)*(1+.03*Math.sin(theta*7+i))) : x*outer;
+      push(point(i/sections*length+shoulder,foot,y*outer));
     }
     foundations.push(point(i/sections*length,0,-depth));
   }

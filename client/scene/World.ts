@@ -29,7 +29,6 @@ import {
   ConeGeometry,
   CylinderGeometry,
   DoubleSide,
-  Euler,
   Group,
   InstancedMesh,
   IcosahedronGeometry,
@@ -69,6 +68,7 @@ import { buildSpaceWorld, type SpaceWorld } from './SpaceWorld.ts';
 import { skyMaterial } from '../render/sky.ts';
 import { buildRailwayLayout } from './RailwayLayout.ts';
 import { buildRailwaySupports } from './RailwayWorld.ts';
+import { buildJunglePassage, mountainPlants } from './JunglePassage.ts';
 import { buildTunnelMountainLayout, type TunnelMountainLayout } from './TunnelMountainLayout.ts';
 import type { GrandPrixLayout } from './GrandPrixLayout.ts';
 import {
@@ -82,7 +82,6 @@ import {
   buildJungleRuinLayout,
   type DesertMineTunnelLayout,
   type GlacierIceCaveLayout,
-  type JungleRuinLayout,
   type LayoutVec3,
   type TunnelSetPieceLayout,
 } from './SetPieceLayout.ts';
@@ -135,14 +134,14 @@ export function buildDarkWorld(course: SceneryCourse, palette: Palette, seed: st
  * rides, while still opening 136° of roof. Narrow this below ~1.2 and marbles
  * will start appearing outside the geometry on the banked sections.
  */
-const CHANNEL_ARC = 1.95;
+export const CHANNEL_ARC = 1.95;
 
 /**
  * An open U-channel instead of a sealed tube.
  *
  * Built by hand rather than with `TubeGeometry` because that always closes the
  * ring. Walking the track's own frames (`p`, `d`, `side`) and emitting only the
- * lower arc gives a running surface with a real edge — which is what kerbs need
+ * lower arc gives a running surface with a real edge — which is what a rim needs
  * to sit on, and what makes the thing read as a track rather than a pipe.
  */
 export function buildChannelGeometry(track: Track, radius: number, tubular: number): BufferGeometry {
@@ -194,83 +193,6 @@ export function buildChannelGeometry(track: Track, radius: number, tubular: numb
   geometry.setAttribute('uv', new BufferAttribute(uvs, 2));
   geometry.setIndex(indices);
   return geometry;
-}
-
-/**
- * Kerbs — the F1 "pianos" — down both edges of the channel.
- *
- * Two instanced meshes, one per stripe colour, alternating along the run. They
- * do more than decorate: they give the eye a hard, regularly-spaced edge to
- * read speed against, which a smooth tube never had. Returned as a group so the
- * caller can add or skip the whole thing.
- */
-export function buildKerbs(track: Track, radius: number, colorA: number, colorB: number): Group {
-  const group = new Group();
-  group.name = 'kerbs';
-
-  const spacing = 1.15;
-  const perEdge = Math.max(8, Math.floor(track.total / spacing));
-  const total = perEdge * 2;
-  const half = Math.ceil(total / 2);
-
-  const geometry = new BoxGeometry(0.42, 0.07, spacing * 0.82);
-  const meshes = [colorA, colorB].map(
-    (color) =>
-      new InstancedMesh(
-        geometry,
-        new MeshStandardMaterial({ color, roughness: 0.75, metalness: 0 }),
-        half,
-      ),
-  );
-  const counts = [0, 0];
-
-  const matrix = new Matrix4();
-  const position = new Vector3();
-  const forward = new Vector3();
-  const up = new Vector3();
-  const rightAxis = new Vector3();
-  const rotation = new Matrix4();
-
-  for (let i = 0; i < perEdge; i++) {
-    const s = ((i + 0.5) / perEdge) * track.total;
-    const frame = track.table.frameAt(s);
-    for (const edge of [-1, 1]) {
-      // Just inside the rim, so the kerb sits on the running surface rather
-      // than floating off the open edge.
-      const theta = edge * (CHANNEL_ARC - 0.16);
-      const cos = Math.cos(theta);
-      const sin = Math.sin(theta);
-      const ox = frame.d.x * cos + frame.side.x * sin;
-      const oy = frame.d.y * cos + frame.side.y * sin;
-      const oz = frame.d.z * cos + frame.side.z * sin;
-
-      position.set(
-        frame.p.x + ox * (radius - 0.03),
-        frame.p.y + oy * (radius - 0.03),
-        frame.p.z + oz * (radius - 0.03),
-      );
-      forward.set(frame.t.x, frame.t.y, frame.t.z).normalize();
-      up.set(-ox, -oy, -oz).normalize();
-      rightAxis.crossVectors(up, forward).normalize();
-      // Re-orthogonalise: the track frame is not guaranteed square after the
-      // arc table's interpolation, and a skewed basis shears every kerb.
-      forward.crossVectors(rightAxis, up).normalize();
-      rotation.makeBasis(rightAxis, up, forward);
-
-      matrix.copy(rotation).setPosition(position);
-      // Alternate the stripe on every step, both edges in phase, so the two
-      // sides read as one pattern rather than as noise.
-      const which = i % 2;
-      if (counts[which] < half) meshes[which].setMatrixAt(counts[which]++, matrix);
-    }
-  }
-
-  for (let i = 0; i < meshes.length; i++) {
-    meshes[i].count = counts[i];
-    meshes[i].instanceMatrix.needsUpdate = true;
-    group.add(meshes[i]);
-  }
-  return group;
 }
 
 /** Geometry per scenery kind. Kept deliberately crude — these are silhouettes. */
@@ -375,15 +297,15 @@ function buildTunnelMountain(layout: TunnelMountainLayout, kind: TunnelSetPieceL
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(layout.positions), 3));
   geometry.setIndex(layout.indices);
   geometry.computeVertexNormals();
-  const glacier = kind === 'glacier-ice-cave';
+  const glacier = kind === 'glacier-ice-cave', jungle = kind === 'jungle-ruin';
   const mountain = new Mesh(geometry, new MeshStandardMaterial({
-    color: glacier ? 0xabc5d3 : 0xa66f43,
+    color: glacier ? 0xc4dbe8 : jungle ? 0x4f6b3a : 0xb98650,
     roughness: glacier ? 0.82 : 1,
     metalness: 0,
     flatShading: true,
     side: DoubleSide,
   }));
-  mountain.name = glacier ? 'glacier-mountain-with-passage' : 'desert-ridge-with-passage';
+  mountain.name = glacier ? 'glacier-mountain-with-passage' : jungle ? 'jungle-mountain-with-passage' : 'desert-ridge-with-passage';
   return mountain;
 }
 
@@ -627,152 +549,6 @@ function buildGlacierIceCave(layout: GlacierIceCaveLayout): Group {
 }
 
 /**
- * Ancient jungle passage built only from the pure ruin contract.
- *
- * The open arches hug the outside of the camera envelope and leave jungle sun
- * between them, so the structure reads as a ruin rather than a third tunnel.
- * Loose blocks and vines use the contract's conservative radii, so this
- * function is deliberately just a transform consumer and cannot invent a new
- * obstruction.
- */
-function buildJungleRuin(layout: JungleRuinLayout): Group {
-  const group = new Group();
-  group.name = 'jungle-ruin';
-
-  const portalGeometry = new TorusGeometry(layout.interiorRadius + 0.02, 0.62, 5, 20);
-  const portalMaterial = new MeshStandardMaterial({
-    color: 0x9b8a68,
-    roughness: 0.96,
-    metalness: 0,
-    flatShading: true,
-  });
-  const mossMaterial = new MeshStandardMaterial({
-    color: 0x476b35,
-    roughness: 1,
-    metalness: 0,
-  });
-  const portalForward = new Vector3(0, 0, 1);
-  for (const [name, portal] of [
-    ['jungle-ruin-entrance', layout.entrance],
-    ['jungle-ruin-exit', layout.exit],
-  ] as const) {
-    const rotation = new Quaternion().setFromUnitVectors(portalForward, vector(portal.t).normalize());
-    const rim = new Mesh(portalGeometry, portalMaterial);
-    rim.name = name;
-    rim.position.copy(vector(portal.p));
-    rim.quaternion.copy(rotation);
-    group.add(rim);
-
-    const moss = new Mesh(
-      new TorusGeometry(layout.interiorRadius + 0.08, 0.16, 5, 20),
-      mossMaterial,
-    );
-    moss.name = `${name}-moss`;
-    moss.position.copy(rim.position);
-    moss.quaternion.copy(rotation);
-    group.add(moss);
-  }
-
-  const archGeometry = new TorusGeometry(layout.interiorRadius - 0.38, 0.34, 4, 18);
-  const arches = new InstancedMesh(
-    archGeometry,
-    new MeshStandardMaterial({
-      color: 0x8d8264,
-      roughness: 0.98,
-      metalness: 0,
-      flatShading: true,
-    }),
-    layout.arches.length,
-  );
-  arches.name = 'jungle-ruin-arches';
-  const matrix = new Matrix4();
-  const quaternion = new Quaternion();
-  for (let i = 0; i < layout.arches.length; i++) {
-    const arch = layout.arches[i];
-    quaternion.setFromUnitVectors(portalForward, vector(arch.t).normalize());
-    arches.setMatrixAt(i, matrix.compose(vector(arch.p), quaternion, new Vector3(1, 1, 1)));
-  }
-  arches.count = layout.arches.length;
-  arches.instanceMatrix.needsUpdate = true;
-  group.add(arches);
-
-  const stoneGeometry = new BoxGeometry(1, 1, 1);
-  const stones = new InstancedMesh(
-    stoneGeometry,
-    new MeshStandardMaterial({ color: 0x75694f, roughness: 1, metalness: 0, flatShading: true }),
-    layout.stones.length,
-  );
-  stones.name = 'jungle-ruin-wall-stones';
-  const rotation = new Quaternion();
-  const euler = new Euler();
-  for (let i = 0; i < layout.stones.length; i++) {
-    const stone = layout.stones[i];
-    euler.set(stone.rotation.x, stone.rotation.y, stone.rotation.z, 'XYZ');
-    rotation.setFromEuler(euler);
-    stones.setMatrixAt(
-      i,
-      matrix.compose(
-        vector(stone.position),
-        rotation,
-        new Vector3(stone.radius * 1.2, stone.radius * 0.85, stone.radius * 1.1),
-      ),
-    );
-  }
-  stones.count = layout.stones.length;
-  stones.instanceMatrix.needsUpdate = true;
-  group.add(stones);
-
-  const vineGeometry = new CylinderGeometry(1, 0.72, 1, 6);
-  const vines = new InstancedMesh(
-    vineGeometry,
-    new MeshStandardMaterial({ color: 0x386d32, roughness: 0.9, metalness: 0 }),
-    layout.vines.length,
-  );
-  vines.name = 'jungle-ruin-vines';
-  const root = new Vector3();
-  const tip = new Vector3();
-  const direction = new Vector3();
-  const midpoint = new Vector3();
-  const vineAxis = new Vector3(0, 1, 0);
-  for (let i = 0; i < layout.vines.length; i++) {
-    const vine = layout.vines[i];
-    root.copy(vector(vine.root));
-    tip.copy(vector(vine.tip));
-    direction.subVectors(tip, root).normalize();
-    midpoint.addVectors(root, tip).multiplyScalar(0.5);
-    quaternion.setFromUnitVectors(vineAxis, direction);
-    vines.setMatrixAt(
-      i,
-      matrix.compose(
-        midpoint,
-        quaternion,
-        new Vector3(vine.radius, vine.length, vine.radius),
-      ),
-    );
-  }
-  vines.count = layout.vines.length;
-  vines.instanceMatrix.needsUpdate = true;
-  group.add(vines);
-
-  for (let i = 0; i < layout.glyphs.length; i++) {
-    const glyph = layout.glyphs[i];
-    const marker = new Mesh(
-      new OctahedronGeometry(0.22, 0),
-      new MeshBasicMaterial({ color: glyph.color }),
-    );
-    marker.name = `jungle-ruin-glyph-${i + 1}`;
-    marker.position.copy(vector(glyph.position));
-    group.add(marker);
-
-    const light = new PointLight(glyph.color, glyph.intensity, glyph.distance, 2);
-    light.position.copy(marker.position);
-    group.add(light);
-  }
-
-  return group;
-}
-
-/**
  * Builds everything that is not the track, the marbles or the lights.
  *
  * Returns a group to add to the scene plus a handle on the motes, which are the
@@ -804,11 +580,10 @@ export function buildWorld(
         : palette.name === 'glaciar'
           ? buildGlacierIceCaveLayout(track, seed, terrain!.meshHeightAt)
           : palette.name === 'jungla'
-            ? buildJungleRuinLayout(track, seed)
+            ? buildJungleRuinLayout(track, seed, terrain!.meshHeightAt)
             : null;
-  const mountain = setPiece && setPiece.kind !== 'jungle-ruin'
-    ? buildTunnelMountainLayout(track, setPiece, terrain!.meshHeightAt) : null;
-  if (setPiece && setPiece.kind !== 'jungle-ruin') {
+  const mountain = setPiece ? buildTunnelMountainLayout(track, setPiece, terrain!.meshHeightAt) : null;
+  if (setPiece) {
     // A tunnel is only rendered as a passage through actual terrain. The
     // broader footprint also reserves scenery and billboards.
     setPiece = mountain ? {...setPiece, propExclusion: mountain.propExclusion} : null;
@@ -906,7 +681,7 @@ export function buildWorld(
 
     if (setPiece?.kind === 'desert-mine') group.add(buildDesertMineTunnel(setPiece));
     if (setPiece?.kind === 'glacier-ice-cave') group.add(buildGlacierIceCave(setPiece));
-    if (setPiece?.kind === 'jungle-ruin') group.add(buildJungleRuin(setPiece));
+    if (setPiece?.kind === 'jungle-ruin') group.add(buildJunglePassage(setPiece));
 
     if (water) {
       const renderedWater = buildWaterWorld(water, groundHeightAt,{course:track,preset:options.preset,reserved:[...attribution.propExclusions,...(setPiece?[setPiece.propExclusion]:[])]});
@@ -925,6 +700,7 @@ export function buildWorld(
         ...(water ? [water.bankExclusion] : []),
         ...attribution.propExclusions,
       ]);
+      if (mountain) plants.push(...mountainPlants(mountain, seed, plants.length));
       const forest = buildJungleWorld(plants, options.preset ?? 'estandar');
       group.add(forest.group);
       setPreset = preset => {forest.setPreset(preset);waterPreset?.(preset);};

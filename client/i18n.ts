@@ -5,12 +5,14 @@
  * adding a key here, and the type system makes a missing string a build error
  * rather than a blank label in production.
  */
+import { BRAND } from '@shared/brand.ts';
+
 export const STRINGS = {
   es: {
-    'app.name': 'CANICARRERA',
+    'app.name': BRAND.logo.join(''),
     'app.tagline': 'Generador de carreras',
     'app.langToggle': 'EN',
-    'app.title': 'Canicarrera — carreras de canicas generadas',
+    'app.title': `${BRAND.name} — carreras de canicas generadas`,
     'app.settings': 'Ajustes',
     'app.language': 'Idioma',
     'app.switchLanguage': 'Switch to English',
@@ -184,6 +186,7 @@ export const STRINGS = {
     'audio.label': 'Sonido',
     'audio.on': 'Activar el sonido',
     'audio.off': 'Silenciar',
+    'audio.waiting': 'Toca para oír',
     'audio.mix': 'Mezcla',
     'audio.genre': 'Género',
     'audio.genre.dnb': 'Drum & bass',
@@ -209,10 +212,10 @@ export const STRINGS = {
     'error.contextLostAction': 'Recargar la página',
   },
   en: {
-    'app.name': 'CANICARRERA',
+    'app.name': BRAND.logo.join(''),
     'app.tagline': 'Marble race generator',
     'app.langToggle': 'ES',
-    'app.title': 'Canicarrera — generated marble races',
+    'app.title': `${BRAND.name} — generated marble races`,
     'app.settings': 'Settings',
     'app.language': 'Language',
     'app.switchLanguage': 'Cambiar a español',
@@ -386,6 +389,7 @@ export const STRINGS = {
     'audio.label': 'Sound',
     'audio.on': 'Turn sound on',
     'audio.off': 'Mute',
+    'audio.waiting': 'Tap for sound',
     'audio.mix': 'Mix',
     'audio.genre': 'Genre',
     'audio.genre.dnb': 'Drum & bass',
