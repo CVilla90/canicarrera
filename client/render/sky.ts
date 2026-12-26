@@ -39,6 +39,17 @@ export function skyMaterial(palette: Palette): ShaderMaterial {
           float wisps=skyNoise(p)*.6+skyNoise(p*2.07+11.)*.27+skyNoise(p*4.1)*.13;
           float cloud=smoothstep(.54,.76,wisps)*smoothstep(.04,.28,h)*(1.-smoothstep(.75,1.,h));
           color=mix(color,uCloud,cloud*.42);
+          ${palette.name === 'magma' ? `
+          // Heavy smoke, lit from underneath by a land on fire.
+          vec2 q=d.xz/max(.12,d.y+.12)*1.5;
+          float mass=skyNoise(q)*.5+skyNoise(q*2.03+7.)*.28+skyNoise(q*4.3+3.)*.14+skyNoise(q*9.1)*.08;
+          float belly=skyNoise(q+vec2(.16,.1))*.5+skyNoise((q+vec2(.16,.1))*2.03+7.)*.28+skyNoise((q+vec2(.16,.1))*4.3+3.)*.14;
+          float thick=smoothstep(.34,.72,mass);
+          vec3 smokeTone=mix(vec3(.05,.026,.036),vec3(.23,.095,.072),clamp((mass-belly)*4.+.42,0.,1.));
+          color=mix(color,smokeTone,thick*smoothstep(.02,.2,h)*.88);
+          float ember=exp(-h*13.);
+          color+=vec3(.36,.082,.018)*ember*(.45+.75*skyNoise(d.xz*2.2+vec2(4.,d.y*9.)))+vec3(.3,.05,.012)*exp(-h*4.2)*(1.-thick*.4)*.5;
+          ` : ''}
         }
         gl_FragColor=vec4(color,1.);
         // Low draws straight to the screen, where nothing else converts the colour.

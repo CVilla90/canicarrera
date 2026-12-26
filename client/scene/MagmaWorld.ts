@@ -62,9 +62,10 @@ function lakeMaterial() {
   return {material,update:(t:number)=>{time.value=t;}};
 }
 
-/** Quiet cooled rock for terrain; molten orange is confined to authored flows. */
+/** Cooled rock for terrain, split here and there down to what still burns; bright orange is confined to authored flows. */
 export function magmaMaterial(flow = false) {
   if (!flow) {
+    const clock = { value: 0 };
     const material = new MeshStandardMaterial({ color: 0x49434a, roughness: .97, metalness: 0, side: DoubleSide });
     material.onBeforeCompile = shader => {
       shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vRockPosition;')
@@ -74,10 +75,32 @@ export function magmaMaterial(flow = false) {
           vec2 p = vRockPosition.xz;
           float broad = sin(p.x * .047 + sin(p.y * .061)) * sin(p.y * .039 + cos(p.x * .033));
           float grain = sin(p.x * .61 + sin(p.y * .37)) * sin(p.y * .49);
-          diffuseColor.rgb *= .88 + broad * .09 + grain * .025;`);
+          diffuseColor.rgb *= .88 + broad * .09 + grain * .025;`)
+        .replace('void main() {', `uniform float uGroundTime;
+          vec2 crackCell(vec2 p) { return fract(sin(vec2(dot(p, vec2(127.1, 311.7)), dot(p, vec2(269.5, 183.3)))) * 43758.5453); }
+          float crackNoise(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3. - 2. * f); return mix(mix(crackCell(i).x, crackCell(i + vec2(1, 0)).x, f.x), mix(crackCell(i + vec2(0, 1)).x, crackCell(i + vec2(1, 1)).x, f.x), f.y); }
+          // Distance to the border between two plates of crust.
+          float crackEdge(vec2 p) {
+            vec2 n = floor(p), f = fract(p), best = vec2(0.); float near = 8.;
+            for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)), r = g + crackCell(n + g) - f; float d = dot(r, r); if (d < near) { near = d; best = r; } }
+            near = 8.; for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)), r = g + crackCell(n + g) - f; if (dot(best - r, best - r) > .0001) near = min(near, dot(.5 * (best + r), normalize(r - best))); }
+            return near;
+          }
+          void main() {`)
+        .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
+          // Height moves the pattern too, or it would run down every cliff in stripes.
+          vec2 q = vRockPosition.xz + vRockPosition.y * vec2(.68, -.61), bend = vec2(crackNoise(q * .16), crackNoise(q * .16 + 31.)) * 2.6;
+          float open = smoothstep(.5, .74, crackNoise(q * .021 + 5.) * .7 + crackNoise(q * .063) * .3) * (1. - smoothstep(.35, 1.5, length(fwidth(q))) * .75);
+          if (open > .001) {
+            float wide = crackEdge(q * .125 + bend * .28), thin = crackEdge(q * .43 + bend * .5), pulse = .78 + .22 * sin(uGroundTime * .9 + q.x * .07 + q.y * .05);
+            float vein = (1. - smoothstep(.0, .055 * open + .012, wide)) + .5 * (1. - smoothstep(.0, .05 * open + .01, thin)) * smoothstep(.3, .9, open), aura = exp(-wide * 9.) * .16 * open;
+            totalEmissiveRadiance += (mix(vec3(.75, .07, .01), vec3(1.7, .52, .08), clamp(vein * vein, 0., 1.)) * vein + vec3(.5, .06, .012) * aura) * open * pulse;
+            diffuseColor.rgb *= 1. - .45 * open * (1. - clamp(vein, 0., 1.)) * exp(-wide * 5.);
+          }`);
+      shader.uniforms.uGroundTime = clock;
     };
-    material.customProgramCacheKey = () => 'magma-cooled-rock-v2';
-    return { material, update: (_t: number) => {} };
+    material.customProgramCacheKey = () => 'magma-cracked-rock-v3';
+    return { material, update: (t: number) => { clock.value = t; } };
   }
   const time = { value: 0 };
   const material = new MeshStandardMaterial({ color: 0x622d1b, roughness: .73, metalness: .02,

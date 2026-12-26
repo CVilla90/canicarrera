@@ -61,7 +61,7 @@ import { buildJungleLayout } from './JungleLayout.ts';
 import { buildJungleWorld } from './JungleWorld.ts';
 import { buildWaterFeatureLayout, carvedWaterHeight, type WaterFeatureLayout } from './WaterFeatureLayout.ts';
 import { buildWaterWorld } from './WaterWorld.ts';
-import { buildMagmaLayout } from './MagmaLayout.ts';
+import { buildMagmaLayout, type MagmaLayout } from './MagmaLayout.ts';
 import { buildMagmaWorld, buildLavaLakeMesh, magmaMaterial } from './MagmaWorld.ts';
 import { buildLavaLake, buildLavaPonds, lavaTerrain, type LavaLake } from './LavaLakeLayout.ts';
 import { buildSpaceWorld, type SpaceWorld } from './SpaceWorld.ts';
@@ -93,6 +93,7 @@ export interface WorldParts {
   attribution: AttributionLayout;
   setPreset?: (preset: string) => void;
   water: WaterFeatureLayout | null;
+  magma?: MagmaLayout | null;
   lavaLake?: LavaLake | null;
   lavaPonds?: readonly LavaLake[];
   characterReservations?: readonly PropExclusionZone[];
@@ -787,7 +788,7 @@ export function buildWorld(
     groundAt: water ? withTerrainHeight(surfaceTerrain, groundHeightAt).meshHeightAt : surfaceTerrain.meshHeightAt,
     exclusions: [...(setPiece ? [setPiece.propExclusion] : []), ...(water ? [water.bankExclusion] : []), ...(railway?.propExclusions ?? []),
       ...volcanoExclusions, ...attribution.propExclusions] };
-  return { group, motes, setPiece, attribution, setPreset, coverSite, water, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
+  return { group, motes, setPiece, attribution, setPreset, coverSite, water, magma, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
     characterReservations };
 }
 

@@ -56,7 +56,7 @@ import { buildTrack, type Track } from '@shared/track.ts';
 import { PHYSICS } from '@shared/spec.ts';
 import { PALETTES, type Palette } from '@shared/palette.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
-import { clamp } from '@shared/vec3.ts';
+import { clamp, Vec3 } from '@shared/vec3.ts';
 import { SharedCurve } from './SharedCurve.ts';
 import { buildGrandPrixRoad, buildGrandPrixVenue } from './GrandPrixWorld.ts';
 import { buildGrandPrixLayout } from './GrandPrixLayout.ts';
@@ -86,6 +86,9 @@ import { MarbleSet } from './Marbles.ts';
 import { rivalFor } from './RivalRoster.ts';
 import { buildIceEdge } from './IceEdge.ts';
 import { buildWorld, buildChannelGeometry, CHANNEL_ARC, updateMotes, type WorldParts } from './World.ts';
+import { buildLife, type Life } from './life/index.ts';
+import { rimPosition } from './TrackPresentation.ts';
+import type { GroundHeightAt, SceneryCourse } from './WorldLayout.ts';
 import { buildCharacters, updateCharacters, type CharacterCast } from './Characters.ts';
 import { buildAttribution, type AttributionParts } from './Attribution.ts';
 import { buildBroadcastOverlay, type BroadcastOverlay } from './BroadcastOverlay.ts';
@@ -347,6 +350,8 @@ export class RaceScene {
     this.syncSpace();
     this.spaceTrack?.setPreset(effective.id);
     this.darkTrack?.setPreset(effective.id);
+    // Creatures are modelled for one level of detail; the same race always gives the same ones.
+    if (this.life && effective.detail !== this.lifeDetail) this.lifeAgain?.();
     this.scenery?.setDetail(effective.detail);
     this.syncSurfaces();
     this.syncOverlayLayer();
@@ -535,11 +540,58 @@ export class RaceScene {
     if (this.world.dark) { this.world.setPreset?.(this.preset.id); this.darkTrack?.setPreset(this.preset.id); }
     if (this.world.space) this.world.setPreset?.(this.preset.id);
     this.syncSpace();
-    this.buildScenery(palette, grandPrixLayout ? grandPrixCoverSite(this.track, grandPrixLayout) : this.world.coverSite);
+    const site = grandPrixLayout ? grandPrixCoverSite(this.track, grandPrixLayout) : this.world.coverSite;
+    this.buildLifeFor(this.track, site?.groundAt);
+    this.buildScenery(palette, site);
     this.syncPostFX();
     this.syncIntro();
     this.updateVisuals(0);
   }
+
+  // -------------------------------------------------------------- living things
+
+  private life: Life | null = null;
+  /** Names the events to show instead of the race's own draw: for filming and for tests. */
+  wantedEvents: readonly string[] | null = null;
+  get happenings(): readonly { id: string; from: number; to: number }[] { return this.life?.planned ?? []; }
+
+  /** Animals, landmarks and events. Built last: they adapt to the race and its cameras, never the other way round. */
+  private buildLifeFor(course: SceneryCourse, groundAt: GroundHeightAt | undefined): void {
+    const timeline = this.timeline, spec = this.spec, world = this.world; if (!timeline || !spec || !world || !groundAt) return;
+    const graph = timeline instanceof GraphPresentationTimeline, style = PALETTES[spec.palette].trackStyle, plain = graph ? null : presentationSample(spec.marbles.length), split = graph ? graphPresentationSample(spec as PublicGraphRaceSpec) : null, point = new Vec3();
+    const look = (time: number): void => { if (timeline instanceof GraphPresentationTimeline) timeline.sample(time, 16 / 9, split!); else timeline.sample(time, 16 / 9, plain!); };
+    this.life = buildLife({
+      seed: spec.seed, world: spec.palette, course, groundAt, detail: this.preset.detail,
+      reserved: [...(world.characterReservations ?? []), ...(world.coverSite?.exclusions ?? []), ...(this.cast?.instances.map((one) => ({ points: [{ x: one.group.position.x, z: one.group.position.z }], radius: 2.2 })) ?? [])],
+      endTime: timeline.summary.endTime, firstHome: timeline.firstFinishTime, podiumAt: timeline.podiumAt,
+      view: (time) => { look(time); const s = (split ?? plain)!; return { position: s.camera.position.clone(), quaternion: s.camera.quaternion.clone(), fov: s.fov, steady: s.shotId.startsWith('chase') }; },
+      leader: (time) => { look(time); return split ? split.marbles.find((m) => m.id === split.standings[0])!.position.clone() : plain!.marbles[plain!.standings[0]].position.clone(); },
+      rim: (s, side, out = new Vector3()) => {
+        const f = course.table.frameAt(s); if (graph) { const wide = this.graph!.spec.halfWidth + .1; point.set(f.p.x, f.p.y, f.p.z).addScaled(f.side, side * wide).addScaled(f.d, -.35); } else rimPosition(style, f, this.track!.tubeRadius, side, point);
+        return out.set(point.x, point.y, point.z);
+      },
+      water: world.water, magma: world.magma, lakes: [...(world.lavaLake ? [world.lavaLake] : []), ...(world.lavaPonds ?? [])],
+      covered: [...(world.setPiece ? [world.setPiece.spectatorExclusion] : []), ...(world.water ? [world.water.arcExclusion] : [])],
+    }, this.wantedEvents ?? undefined);
+    if (this.life) this.scene.add(this.life.group);
+    this.lifeDetail = this.preset.detail; this.lifeAgain = () => { this.disposeLife(); this.buildLifeFor(course, groundAt); };
+  }
+  private lifeDetail = -1;
+  private lifeAgain: (() => void) | null = null;
+
+  private disposeLife(): void { this.lifeAgain = null; if (!this.life) return; this.scene.remove(this.life.group); this.life.dispose(); this.life = null; }
+
+  /** After the light of the frame is set: what the living world does to it. */
+  private updateLife(time: number, pack: Vector3, party: number): void {
+    const life = this.life; if (!life) return;
+    life.update(time, pack, party, this.camera.position);
+    const weather = life.weather?.(time); if (!weather || !this.lightGroup) return;
+    const { dim, flash = 0, fog, tint, near, far } = weather, base = this.baseLight, palette = PALETTES[this.spec!.palette];
+    (this.lightGroup.getObjectByName('world-key-light') as DirectionalLight).intensity = base.sun * dim;
+    const sky = this.lightGroup.getObjectByName('world-sky-light') as HemisphereLight; sky.intensity = base.sky * (.35 + .65 * dim) + flash * 1.6; sky.color.setHex(palette.fillLight).lerp(this.flare, Math.min(1, flash)); sky.groundColor.setHex(palette.groundLight).lerp(this.flare, Math.min(1, flash));
+    const air = this.scene.fog as Fog; air.color.setHex(palette.background); air.near = palette.fogNear; air.far = palette.fogFar; if (tint) air.color.lerp(tint, fog); if (near !== undefined) air.near += (near - air.near) * fog; if (far !== undefined) air.far += (far - air.far) * fog;
+  }
+  private readonly flare = new Color(0xff8a3c);
 
   // -------------------------------------------------------------- before and after the race
 
@@ -657,6 +709,7 @@ export class RaceScene {
     this.marbles=new MarbleSet(spec,this.preset,'road',this.probes.uniforms);this.marbleMeshes=this.marbles.meshes;
     this.scene.add(this.marbles.group);
     this.syncOverlayLayer();
+    this.buildLifeFor(graphSceneryCourse(this.graph), this.world.coverSite?.groundAt);
     this.buildScenery(palette, this.world.coverSite);
     this.syncPostFX();this.updateVisuals(0);
   }
@@ -684,7 +737,7 @@ export class RaceScene {
       for(const edge of this.graph.edges.values()){if(edge.spec.id===leader.edgeId)break;physicalS+=edge.length;}
       updateCharacters(this.cast,ambient,physicalS,pack,party);
     }
-    this.updateCeremony(sample.time,sample.stage,sample.stageAge);this.updateConfetti(sample.time);
+    this.updateLife(sample.time,pack,party);this.updateCeremony(sample.time,sample.stage,sample.stageAge);this.updateConfetti(sample.time);
     this.updateLighting(sample.shotId, leaders.map(m => m.position));
     if(this.onSnapshot&&performance.now()-this.lastSnapshotAt>=100){this.lastSnapshotAt=performance.now();this.onSnapshot(this.graphSnapshot(this.sim));}
   }
@@ -923,6 +976,7 @@ export class RaceScene {
     if (!shadowed) return;
     markShadowActors(this.scene);
     if (this.marbles) this.sun.excludeMoving(this.marbles.group);
+    if (this.life) this.sun.excludeMoving(this.life.moving);
     if (this.cast) this.sun.excludeMoving(this.cast.group);
     this.sun.invalidate();
   }
@@ -975,7 +1029,7 @@ export class RaceScene {
   private updateProbes(time: number): void {
     // Panoramas draw the scene, which warming up exists to delay.
     if (this.warming || !this.preset.marbleReflections || !this.probes || !this.timeline || !this.marbles) return;
-    const hidden = [this.marbles.group, this.cast?.group, this.world?.motes?.points, this.confetti?.points, this.podium?.group];
+    const hidden = [this.marbles.group, this.life?.group, this.cast?.group, this.world?.motes?.points, this.confetti?.points, this.podium?.group];
     this.probes.update(time, this.scene, hidden, (at) => {
       const sample = this.timeline!.sample(at, 16 / 9), leaders = sample.standings.slice(0, 3);
       this.probePosition.set(0, 0, 0);
@@ -1322,6 +1376,7 @@ export class RaceScene {
     // same `sim.time`, so the penguin is mid-flap at exactly the same instant.
     if (this.cast) updateCharacters(this.cast, ambient, sample.marbles[sample.standings[0]].s, pack, party);
     this.grandPrix?.update(sample.time,sim.leader().s,sim.finishOrder.length>0,pack,party);
+    this.updateLife(sample.time, pack, party);
     this.updateCeremony(sample.time, sample.stage, sample.stageAge);
 
     this.updateConfetti(time);
@@ -1454,6 +1509,7 @@ export class RaceScene {
 
   private disposeRace(): void {
     this.clearConfetti();
+    this.disposeLife();
     if (this.podium) { this.scene.remove(this.podium.group); this.podium.dispose(); this.podium = null; }
     if (this.introCard) { this.camera.remove(this.introCard.group); this.introCard.dispose(); this.introCard = null; }
     this.timeline = null;

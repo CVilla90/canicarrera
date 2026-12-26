@@ -25,8 +25,8 @@ export class Clay {
   cone(p: V, s: V, color: number, turn?: V): this { return this.take(new ConeGeometry(1, 2, [5, 8, 14][this.detail]), color, at(p, s, turn)); }
   ring(p: V, r: number, thick: number, color: number, turn: V = [Math.PI / 2, 0, 0], squash = 1): this { return this.take(new TorusGeometry(r, thick, [4, 6, 8][this.detail], [10, 16, 28][this.detail]), color, at(p, [1, squash, 1], turn)); }
   rod(p: V, r: number, length: number, color: number, turn?: V): this { return this.take(new CylinderGeometry(r, r, length, [5, 8, 12][this.detail]), color, at(p, [1, 1, 1], turn)); }
-  /** A bent tube with round ends. `paint` gets the place along it in `p.x` and around it in `p.y`. */
-  limb(path: readonly V[], radii: readonly number[], color: number, paint?: (along: number, around: number, c: Color) => void): this {
+  /** A bent tube with round ends. `paint` gets the place along it (0 to 1), around it (radians) and which way the skin faces there. */
+  limb(path: readonly V[], radii: readonly number[], color: number, paint?: (along: number, around: number, c: Color, facing: Vector3) => void): this {
     const curve = new CatmullRomCurve3(path.map((q) => new Vector3(...q))), rows = Math.max(3, Math.round((path.length - 1) * [2, 6, 10][this.detail])), sides = (Math.max(...radii) < .06 ? [4, 6, 10] : [6, 10, 18])[this.detail], frames = curve.computeFrenetFrames(rows, false);
     const position: number[] = [], normal: number[] = [], tone: number[] = [], index: number[] = [], base = new Color(color), c = new Color(), o = new Vector3(), n = new Vector3(), all: { row: number; t: number; close: number }[] = [];
     all.push({ row: 0, t: 0, close: 0 }, { row: 0, t: 0, close: .7 }); for (let i = 0; i <= rows; i++) all.push({ row: i, t: i / rows, close: 1 }); all.push({ row: rows, t: 1, close: .7 }, { row: rows, t: 1, close: 0 });
@@ -35,7 +35,7 @@ export class Clay {
       curve.getPoint(t, o).addScaledVector(frames.tangents[row], cap * r * .8);
       for (let j = 0; j <= sides; j++) {
         const a = j / sides * Math.PI * 2; n.copy(frames.normals[row]).multiplyScalar(Math.cos(a)).addScaledVector(frames.binormals[row], Math.sin(a)); position.push(o.x + n.x * r * close, o.y + n.y * r * close, o.z + n.z * r * close);
-        n.multiplyScalar(close).addScaledVector(frames.tangents[row], cap).normalize(); normal.push(n.x, n.y, n.z); c.copy(base); paint?.(t, a, c); c.multiplyScalar(.8 + .2 * n.y); tone.push(c.r, c.g, c.b);
+        n.multiplyScalar(close).addScaledVector(frames.tangents[row], cap).normalize(); normal.push(n.x, n.y, n.z); c.copy(base); paint?.(t, a, c, n); c.multiplyScalar(.8 + .2 * n.y); tone.push(c.r, c.g, c.b);
         if (k && j) { const b = k * (sides + 1) + j, d = b - sides - 1; index.push(d - 1, d, b - 1, d, b, b - 1); }
       }
     });

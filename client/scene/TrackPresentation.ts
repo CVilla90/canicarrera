@@ -43,6 +43,12 @@ export function marblePresentationPosition(
   );
 }
 
+/** The top of a course's edge, where something small could run: `side` is +1 or -1. */
+export function rimPosition(style: TrackStyle, frame: TrackFrame, radius: number, side: number, out = new Vec3()): Vec3 {
+  if (style === 'road') return roadPoint(frame, radius, side * (ROAD_HALF_WIDTH + .1), .12, out);
+  const angle = side * 1.95; return out.set(frame.p.x, frame.p.y, frame.p.z).addScaled(frame.d, Math.cos(angle) * radius).addScaled(frame.side, Math.sin(angle) * (radius + .06));
+}
+
 /** Tests inspect these exact rendered vertices, including their float precision. */
 export function roadRibbonData(
   track: Track, left: number, right: number, leftLift = 0, rightLift = leftLift,

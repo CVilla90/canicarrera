@@ -86,7 +86,7 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
   const coverSite = palette.kind === 'surface' ? { course, groundAt: terrain.meshHeightAt, exclusions: [...layout.attribution.propExclusions,
     ...(layout.water ? [layout.water.bankExclusion] : []), ...(layout.lavaLake ? [layout.lavaLake, ...layout.lavaPonds].map(p => p.propExclusion) : []),
     ...(layout.volcanoes?.volcanoes.map(v => ({ points: [{ x: v.x, z: v.z }], radius: v.radius })) ?? [])] } : undefined;
-  return { group, motes, coverSite, water: layout.water, lavaLake:layout.lavaLake, lavaPonds:layout.lavaPonds, updateWater:water?.update, setPiece: null,
+  return { group, motes, coverSite, water: layout.water, magma: layout.volcanoes, lavaLake:layout.lavaLake, lavaPonds:layout.lavaPonds, updateWater:water?.update, setPiece: null,
     attribution: layout.attribution,
     characterReservations:[...layout.attribution.propExclusions,
       ...(layout.lavaLake?[layout.lavaLake,...layout.lavaPonds].map(p=>p.propExclusion):[]),
