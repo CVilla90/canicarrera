@@ -35,6 +35,8 @@ import { Icon, type IconName } from './ui/Icons.tsx';
 import { useEscape } from './ui/Panel.tsx';
 import { TimingTower } from './ui/TimingTower.tsx';
 import { StartLights } from './ui/StartLights.tsx';
+import { INTRO } from '@shared/ceremony.ts';
+import { loadIntro, saveIntro, writeIntroSearchParam } from './intro.ts';
 import { SeedPlate } from './ui/SeedPlate.tsx';
 import { ResultsCard } from './ui/ResultsCard.tsx';
 import { GraphicsPanel } from './ui/GraphicsPanel.tsx';
@@ -121,6 +123,10 @@ export function App(): React.ReactElement {
   const [autoNext, setAutoNext] = useState(loadAutoNext);
   const [autoNextRemaining, setAutoNextRemaining] = useState<number | null>(null);
   const [billboard, setBillboard] = useState<BillboardConfig | null>(null);
+  const [intro, setIntro] = useState(() => loadIntro(new URLSearchParams(window.location.search)));
+  const introRef = useRef(intro);
+  /** Length of the file an export would make now. */
+  const videoSeconds = videoDuration + (intro ? INTRO.seconds : 0);
   /** A user action cancels auto-next for this finish, not for all future races. */
   const autoNextSuppressedRaceRef = useRef<string | null>(null);
 
@@ -292,13 +298,13 @@ export function App(): React.ReactElement {
       // A replacement may need an asynchronous capability probe. The old RAF
       // must not advance the newly loaded sim while the probe renders it.
       scene.stop();
-      scene.load(result.spec, { billboard: nextBillboard });
+      scene.load(result.spec, { billboard: nextBillboard, intro: introRef.current });
 
       // Canonical presentation and audio share the selected race's pre-simulation.
       const summary = scene.timeline!.summary;
       setVideoDuration(summary.videoDuration);
       audioRef.current?.load(
-        buildScore(result.spec, summary, { genre: audioSettingsRef.current.genre }),
+        buildScore(result.spec, summary, { genre: audioSettingsRef.current.genre, lead: scene.lead }),
       );
 
       // Measure before the lights, not during them: a benchmark that stutters
@@ -331,6 +337,7 @@ export function App(): React.ReactElement {
       writeRaceLink(url.searchParams, result.spec);
       url.searchParams.set('music', audioSettingsRef.current.genre);
       writeBillboardSearchParams(url.searchParams, nextBillboard);
+      writeIntroSearchParam(url.searchParams, introRef.current);
       url.searchParams.delete('r');
       window.history.replaceState(null, '', url);
     },
@@ -349,7 +356,7 @@ export function App(): React.ReactElement {
     if (
       !autoNext ||
       !raceId ||
-      snapshot?.phase !== 'finished' ||
+      !snapshot?.settled ||
       exportPanelOpen ||
       autoNextSuppressedRaceRef.current === raceId
     ) {
@@ -415,7 +422,7 @@ export function App(): React.ReactElement {
       window.clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
-  }, [autoNext, exportPanelOpen, loadRace, race?.id, snapshot?.phase]);
+  }, [autoNext, exportPanelOpen, loadRace, race?.id, snapshot?.settled]);
 
   async function boot(): Promise<void> {
     setStatus('creating');
@@ -447,10 +454,10 @@ export function App(): React.ReactElement {
     }
   }
 
-  // Show the podium a beat after the finish, so the confetti lands first.
+  // The results come up once the podium has had its moment, over the brand card.
   useEffect(() => {
     if (
-      snapshot?.phase !== 'finished' ||
+      !snapshot?.settled ||
       panel !== 'none' ||
       immersive ||
       exportInFlight.current ||
@@ -468,7 +475,7 @@ export function App(): React.ReactElement {
       }
     }, 900);
     return () => clearTimeout(timer);
-  }, [snapshot?.phase, panel, race, immersive, dismissedResults]);
+  }, [snapshot?.settled, panel, race, immersive, dismissedResults]);
 
   // -------------------------------------------------------------- quality plan
 
@@ -478,10 +485,10 @@ export function App(): React.ReactElement {
   // afford a richer preset than a 90-second one on the very same machine.
   useEffect(() => {
     if (!auto || !capability || videoDuration <= 0) return;
-    const plan = planForBudget(capability, videoDuration, budgetById(budgetId).seconds);
+    const plan = planForBudget(capability, videoSeconds, budgetById(budgetId).seconds);
     setQualityId(plan.qualityId);
     setPresetId(plan.presetId);
-  }, [auto, capability, videoDuration, budgetId]);
+  }, [auto, capability, videoSeconds, budgetId]);
 
   // While someone is choosing an export, the race behind the panel shows the
   // tier they are about to export. The rest of the time it uses the live one.
@@ -530,10 +537,28 @@ export function App(): React.ReactElement {
 
   // -------------------------------------------------------------- actions
 
+  /** Takes effect with the next race, replay or export; the one on screen plays on. */
+  const chooseIntro = useCallback((wanted: boolean): void => {
+    introRef.current = wanted;
+    setIntro(wanted);
+    saveIntro(wanted);
+    const url = new URL(window.location.href);
+    writeIntroSearchParam(url.searchParams, wanted);
+    window.history.replaceState(null, '', url);
+  }, []);
+
+  /** Brings the scene and its music in line with that choice. */
+  const applyIntro = useCallback((): void => {
+    const scene = sceneRef.current;
+    if (!scene?.timeline || !race || (scene.lead > 0) === introRef.current) return;
+    scene.setIntro(introRef.current);
+    audioRef.current?.load(buildScore(race.spec, scene.timeline.summary, { genre: audioSettingsRef.current.genre, lead: scene.lead }));
+  }, [race]);
+
   const newRace = useCallback(
     async (
       request: CreateRaceRequest = {},
-      options: { music?: MusicChoice; billboard?: BillboardConfig | null } = {},
+      options: { music?: MusicChoice; billboard?: BillboardConfig | null; intro?: boolean } = {},
     ): Promise<void> => {
       // The exporter is drawing this race, frame by frame, on this canvas.
       if (exportInFlight.current) return;
@@ -554,6 +579,7 @@ export function App(): React.ReactElement {
           saveSettings(nextSettings);
           audioRef.current?.setSettings(nextSettings);
         }
+        if (options.intro !== undefined) chooseIntro(options.intro);
         await loadRace(result, { billboard: options.billboard ?? null });
       } catch(error) {
         // Same reasoning as `boot`: never leave the busy overlay up.
@@ -562,7 +588,7 @@ export function App(): React.ReactElement {
         setStatus('ready');
       }
     },
-    [loadRace, race, t],
+    [chooseIntro, loadRace, race, t],
   );
 
   const replay = useCallback((): void => {
@@ -572,21 +598,21 @@ export function App(): React.ReactElement {
     setAutoNextRemaining(null);
     setDismissedResults(null);
     setPanel('none');
+    applyIntro();
     scene.restart();
     setSnapshot(scene.snapshot());
     scene.start();
     audioRef.current?.start(0);
-  }, [race]);
+  }, [applyIntro, race]);
 
   const skipToEnd = useCallback((): void => {
-    const sim = sceneRef.current?.sim;
-    if (!sim) return;
-    // The music is a fixed arrangement anchored to video time, so there is
-    // nothing sensible to fast-forward it to — stop rather than let it play on
-    // under a podium it has not reached yet.
-    audioRef.current?.stop();
-    let guard = 40000;
-    while (sim.phase !== 'finished' && guard-- > 0) sim.step();
+    const scene = sceneRef.current;
+    if (!scene?.sim) return;
+    scene.skipAhead();
+    // The music is written against video time, so it jumps to the same place.
+    // Older races end within seconds of the line: nothing left worth playing.
+    if (scene.snapshot()?.settled) audioRef.current?.stop();
+    else audioRef.current?.start(scene.clock + scene.lead);
   }, []);
 
   /**
@@ -608,7 +634,7 @@ export function App(): React.ReactElement {
 
       if (genreChanged && race) {
         const summary = sceneRef.current?.timeline?.summary ?? simulate(race.spec);
-        director.load(buildScore(race.spec, summary, { genre: next.genre }));
+        director.load(buildScore(race.spec, summary, { genre: next.genre, lead: sceneRef.current?.lead }));
         const url = new URL(window.location.href);
         url.searchParams.set('music', next.genre);
         window.history.replaceState(null, '', url);
@@ -618,10 +644,10 @@ export function App(): React.ReactElement {
         void director.unlock().then((ready) => {
           director.setSettings(next);
           // Join the race already in progress rather than starting the score
-          // from the top: the sim's clock is the score's clock.
-          const sim = sceneRef.current?.sim;
-          if (ready && (wasOff || genreChanged) && sim && sim.phase !== 'finished') {
-            director.start(sim.time);
+          // from the top: the scene's clock is the score's clock.
+          const scene = sceneRef.current;
+          if (ready && (wasOff || genreChanged) && scene?.sim && !scene.snapshot()?.settled) {
+            director.start(scene.clock + scene.lead);
           }
         });
       } else {
@@ -647,8 +673,8 @@ export function App(): React.ReactElement {
   /** Back to the results if the race is over, unless they were put away. */
   const closePanel = useCallback((): void => {
     if (exportInFlight.current) return;
-    setPanel(snapshot?.phase === 'finished' && dismissedResults !== race?.id ? 'results' : 'none');
-  }, [dismissedResults, race?.id, snapshot?.phase]);
+    setPanel(snapshot?.settled && dismissedResults !== race?.id ? 'results' : 'none');
+  }, [dismissedResults, race?.id, snapshot?.settled]);
 
   const closeResults = useCallback((): void => {
     setDismissedResults(race?.id ?? null);
@@ -659,7 +685,7 @@ export function App(): React.ReactElement {
     (selection: RaceSetupSelection): void => {
       void newRace(
         { palette: selection.palette, archetype: selection.archetype },
-        { music: selection.music, billboard: selection.billboard },
+        { music: selection.music, billboard: selection.billboard, intro: selection.intro },
       );
     },
     [newRace],
@@ -671,6 +697,7 @@ export function App(): React.ReactElement {
     writeRaceLink(url.searchParams, race.spec);
     url.searchParams.set('music', audioSettingsRef.current.genre);
     writeBillboardSearchParams(url.searchParams, billboard);
+    writeIntroSearchParam(url.searchParams, intro);
     void navigator.clipboard?.writeText(url.toString()).then(
       () => {
         setCopied(true);
@@ -678,7 +705,7 @@ export function App(): React.ReactElement {
       },
       () => undefined,
     );
-  }, [billboard, race]);
+  }, [billboard, intro, race]);
 
   const startExport = useCallback(async (): Promise<void> => {
     const scene = sceneRef.current;
@@ -703,7 +730,7 @@ export function App(): React.ReactElement {
     audioRef.current?.stop();
 
     exportPredictionRef.current = capability
-      ? estimateSeconds(capability, quality, preset, framesFor(quality, videoDuration))
+      ? estimateSeconds(capability, quality, preset, framesFor(quality, videoSeconds))
       : null;
 
     // Tell the server a render is happening. Stage 0 always gets
@@ -716,6 +743,7 @@ export function App(): React.ReactElement {
     });
 
     try {
+      applyIntro();
       const result = await exportRace({
         scene,
         spec: race.spec,
@@ -778,7 +806,8 @@ export function App(): React.ReactElement {
     auto,
     budgetId,
     capability,
-    videoDuration,
+    applyIntro,
+    videoSeconds,
     lang,
     exportAudio,
     audioSettings,
@@ -877,6 +906,8 @@ export function App(): React.ReactElement {
   const modal = !immersive && (panel === 'setup' || panel === 'export');
   /** On a phone a panel has the screen to itself: nothing half-hidden around it. */
   const behindPanel = panel !== 'none' && !immersive ? 'compact:hidden' : '';
+  /** For five seconds the names in the picture matter more than the instruments around it. */
+  const introducing = snapshot?.stage === 'intro';
   const graphics = {
     choice: liveChoice, active: livePresetId, supported: capability?.postFX ?? true,
     onChange: chooseGraphics, lang, t,
@@ -910,7 +941,7 @@ export function App(): React.ReactElement {
           {!immersive && (
             <div
               inert={modal}
-              className={`fixed z-10 ${behindPanel}`}
+              className={`fixed z-10 ${behindPanel} ${introducing ? 'invisible' : ''}`}
               style={{ top: 'calc(var(--safe-t) + var(--pad))', left: 'calc(var(--safe-l) + var(--pad))' }}
             >
               <Wordmark snapshot={snapshot} archetype={archetypeLabel} t={t} onToggleLang={toggleLang} />
@@ -923,7 +954,7 @@ export function App(): React.ReactElement {
             // bottom bar, because on a phone the settings open over it.
             <div
               inert={modal}
-              className={`pointer-events-none fixed z-25 flex flex-col items-end gap-2 *:pointer-events-auto ${behindPanel && `${behindPanel} max-lg:hidden`}`}
+              className={`pointer-events-none fixed z-25 flex flex-col items-end gap-2 *:pointer-events-auto ${behindPanel && `${behindPanel} max-lg:hidden`} ${introducing ? 'invisible' : ''}`}
               style={{ top: 'calc(var(--safe-t) + var(--pad))', right: 'calc(var(--safe-r) + var(--pad))' }}
             >
               <TimingTower snapshot={snapshot} t={t} />
@@ -965,7 +996,7 @@ export function App(): React.ReactElement {
             </div>
           )}
 
-          {snapshot && (
+          {snapshot && snapshot.stage !== 'intro' && (
             <StartLights
               countdownLeft={snapshot.countdownLeft}
               racing={snapshot.phase === 'racing'}
@@ -1007,6 +1038,7 @@ export function App(): React.ReactElement {
                 {panel === 'setup' && (
                   <RaceSetupPanel
                     currentGenre={audioSettings.genre}
+                    currentIntro={intro}
                     onStart={startConfiguredRace}
                     onClose={closePanel}
                     t={t}
@@ -1016,7 +1048,7 @@ export function App(): React.ReactElement {
                   <ExportPanel
                     phase={exportPhase}
                     capability={capability}
-                    videoDuration={videoDuration}
+                    videoDuration={videoSeconds}
                     qualityId={qualityId}
                     presetId={presetId}
                     budgetId={budgetId}
@@ -1024,6 +1056,8 @@ export function App(): React.ReactElement {
                     audio={exportAudio}
                     audioAvailable={hasAudioEncoder()}
                     onToggleAudio={setExportAudio}
+                    intro={intro}
+                    onToggleIntro={chooseIntro}
                     onSelectQuality={chooseQuality}
                     onSelectPreset={choosePreset}
                     onSelectBudget={chooseBudget}
@@ -1065,7 +1099,7 @@ export function App(): React.ReactElement {
               <p className="w-full"><span className="slab slab-quiet inline-block px-3 py-1.5 text-[12px]">{t('state.offline')}</span></p>
             )}
 
-            {race && !immersive ? (
+            {race && !immersive && !introducing ? (
               <SeedPlate
                 seed={race.spec.seed}
                 onUseSeed={(seed) => void newRace({ seed })}
@@ -1093,10 +1127,11 @@ export function App(): React.ReactElement {
               // On a phone held upright this row is as wide as the screen, and
               // New race takes whatever the icons leave.
               <div className="flex items-center gap-2 max-sm:w-full max-sm:gap-1.5">
-                {snapshot?.phase === 'racing' && (
-                  <BarButton icon="skip" label={t('action.skip')} onClick={skipToEnd} />
+                {snapshot && !snapshot.settled && (snapshot.stage !== 'race' || snapshot.phase !== 'countdown') && (
+                  <BarButton icon="skip" onClick={skipToEnd}
+                    label={t(snapshot.stage === 'intro' ? 'action.skipIntro' : snapshot.phase === 'finished' ? 'action.skipPodium' : 'action.skip')} />
                 )}
-                {snapshot?.phase === 'finished' && panel === 'none' && (
+                {snapshot?.settled && panel === 'none' && (
                   <BarButton icon="list" label={t('results.title')} onClick={() => { setDismissedResults(null); setPanel('results'); }} />
                 )}
                 <BarButton

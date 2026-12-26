@@ -125,6 +125,8 @@ export const SIM_STREAMS = {
   grid: 'grid',
   /** Per-marble, so marble 3's luck never depends on marble 2's. */
   wander: (index: number) => `wander:${index}`,
+  /** Simulation version 3: where a marble likes to roll, and its spells. */
+  line: (index: number) => `line:${index}`,
 } as const;
 
 /** Cosmetic streams. Changing what these produce must never change a result. */

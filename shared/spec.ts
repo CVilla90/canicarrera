@@ -13,9 +13,15 @@
  * Bump on ANY change that alters race outcomes: physics constants, integration
  * order, arc-table resolution, segment geometry, RNG stream labels.
  *
- * v1 — first production version.
+ * v1 — first production version: every marble keeps its side of the track.
+ * v2 — the split course (`graphSim.ts`).
+ * v3 — marbles move across the track, touch and overtake (`packSim.ts`).
+ * v4 — the same on the split course (`graphPackSim.ts`).
+ *
+ * This is the version new ordinary races get. The engine follows the spec's own
+ * `version`, so a race made with v1 still runs on v1.
  */
-export const SIM_VERSION = 1;
+export const SIM_VERSION = 3;
 
 /**
  * Bump when the generator's taste changes but old specs still replay correctly.
@@ -32,9 +38,14 @@ export const SIM_VERSION = 1;
  * v4 — opt-in open Circuit grammar. Seeded unversioned requests still use v3;
  * new unseeded requests select v4 and shared URLs carry the actual version.
  * v7 — v6 with the Dark Forest in the world roll. Same tracks, same marbles.
+ * v8 — races for simulation v3, with real overtaking. Versions 3 to 7 keep
+ * making simulation v1 races, so their links keep their results.
  */
-export const GENERATOR_VERSION = 7;
-export type GeneratorVersion = 3 | 4 | 6 | 7;
+export const GENERATOR_VERSION = 8;
+export type GeneratorVersion = 3 | 4 | 6 | 7 | 8;
+/** The split course has its own numbers. 5: fixed lanes, simulation v2. 9: overtaking, simulation v4. */
+export type SplitGenerator = 5 | 9;
+export const isSplitGenerator = (generator: unknown): generator is SplitGenerator => generator === 5 || generator === 9;
 
 // ---------------------------------------------------------------- track
 

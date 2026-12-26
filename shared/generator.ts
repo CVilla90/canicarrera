@@ -217,6 +217,17 @@ function buildTrackSpec(rng: Rng, archetype: LegacyArchetypeName): TrackSpec {
   };
 }
 
+const TYPICAL_MU = 0.088, TYPICAL_CD = 0.0095;
+
+/**
+ * Marbles are more alike in races with overtaking. When nobody could pass, a
+ * large difference was hidden by whoever was in front; now it would decide the race.
+ */
+export function evenField(marbles: MarbleSpec[]): MarbleSpec[] {
+  const nearer = (value: number, typical: number): number => typical + (value - typical) * 0.45;
+  return marbles.map((m) => ({ ...m, mu: nearer(m.mu, TYPICAL_MU), cd: nearer(m.cd, TYPICAL_CD) }));
+}
+
 function buildMarbles(rng: Rng, grid: Rng, palette: PaletteName): MarbleSpec[] {
   const names = rng.shuffle(MARBLE_NAMES.slice()).slice(0, MARBLE_COUNT);
   const slots = grid.shuffle([...Array(MARBLE_COUNT).keys()]);
@@ -233,8 +244,8 @@ function buildMarbles(rng: Rng, grid: Rng, palette: PaletteName): MarbleSpec[] {
       hue: (hueOffset + i / MARBLE_COUNT) % 1,
       sat: world.marbleSat,
       light: world.marbleLight,
-      mu: 0.088 * rng.range(0.92, 1.08),
-      cd: 0.0095 * rng.range(0.88, 1.12),
+      mu: TYPICAL_MU * rng.range(0.92, 1.08),
+      cd: TYPICAL_CD * rng.range(0.88, 1.12),
       mass: rng.range(0.9, 1.15),
       swayFreq: rng.range(0.5, 1.3),
       swayPhase: rng.range(0, Math.PI * 2),
@@ -269,7 +280,7 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
   // Freeze both ordering and meta draw consumption for every existing seed.
   // Circuit is opt-in in v4; fully random distribution intentionally stays stable.
   const archetype = opts.archetype ?? meta.pick(LEGACY_ARCHETYPE_NAMES);
-  const palette = opts.palette ?? meta.pick(generator === 7 ? WORLD_NAMES_V7 : generator === 6 ? PUBLIC_WORLD_NAMES : PALETTE_NAMES);
+  const palette = opts.palette ?? meta.pick(generator >= 7 ? WORLD_NAMES_V7 : generator === 6 ? PUBLIC_WORLD_NAMES : PALETTE_NAMES);
 
   let track: TrackSpec | null = archetype === 'circuito' ? buildCircuitTrack(seed) : null;
   for (let attempt = 0; archetype !== 'circuito' && attempt < 8; attempt++) {
@@ -292,14 +303,14 @@ export function generateSpec(seed: string, opts: GenerateOptions = {}): RaceSpec
   );
 
   const spec: RaceSpec = {
-    version: SIM_VERSION,
+    version: generator >= 8 ? SIM_VERSION : 1,
     generator,
     seed,
     simSeed: opts.simSeed ?? seed,
     archetype,
     palette,
     track,
-    marbles,
+    marbles: generator >= 8 ? evenField(marbles) : marbles,
   };
   return generator >= 6 ? extendRace(spec) : spec;
 }

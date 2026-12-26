@@ -1,5 +1,40 @@
 # Current work checkpoint
 
+## 2026-12-25 — real overtaking, podium, optional introduction and four quick ideas
+
+Approved by the user from the stakeholder's list, then approved for push and redeploy.
+
+**Overtaking.** Simulation version 3 (`packSim.ts`, generator 8) and version 4 for split
+courses (`graphPackSim.ts`, generator 9). Marbles move sideways, touch as solid balls and pass.
+In 72 test races the winner starts in any row; before, it was always the front row. Links
+without a version or with generators 3 to 7 keep the old simulation: 17 old races compared with
+the previous code give the same spec, result and music in all seven genres. Nine new links are
+frozen in `test-overtaking.ts`.
+
+**Podium.** 13.8 s from the last marble to the end of the video, brand card included (9.3 s
+more than before). Third, second and first land in turn; crown, confetti, music and a
+sound for each landing. Only versions 3 and 4 have it. The results menu and the Auto Next
+countdown wait for it, and one press skips it.
+
+**Finish line.** Chequered band, arch and a banner held by balloons, on split courses too.
+Grand Prix keeps its own gantry.
+
+**"Pick your marble".** Off by default. A switch in the race setup and a box in the export
+menu; kept on the device, and in the link as `intro=1`. Five seconds before the countdown.
+
+**Quick ones.** Sharp roadside sign from afar, corner logo for the first 10 s, floating islands
+instead of posts, and spectators in every world that turn to the marbles, get excited when
+they come near and celebrate at the finish.
+
+**Evidence.** Typecheck, **418/418 tests** and the production build pass, and all 15 browser
+interface checks. 49 podiums (seven worlds by seven track types) were inspected in pictures, wide and
+tall: none is blocked by scenery. A real 720p30 Low export through the menus, with introduction,
+gives 3,043 frames and 101.4 s of picture and sound. Every menu audited at 360x740, 844x390 and
+1366x768. Three rounds of loads return to the same GPU object counts. The lifecycle check passes
+all its steps, with three real 1080p30 exports started and cut by a cancel, an error and a lost context.
+
+**Not verified:** a physical phone, a person listening to the new music, and a full High export.
+
 ## 2026-12-25 — menus and interface audited on desktop and phone
 
 The user asked for a review of the menus, the desktop and phone interfaces and the UI/UX,

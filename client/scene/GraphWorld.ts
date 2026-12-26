@@ -91,7 +91,7 @@ export function buildGraphWorld(graph: TrackGraph, palette: Palette, seed: strin
     characterReservations:[...layout.attribution.propExclusions,
       ...(layout.lavaLake?[layout.lavaLake,...layout.lavaPonds].map(p=>p.propExclusion):[]),
       ...(layout.volcanoes?.volcanoes.map(v=>({points:[{x:v.x,z:v.z}],radius:v.radius}))??[]),
-      ...layout.props.map(p=>({points:[{x:p.x,z:p.z}],radius:p.radius}))],characterGroundAt:terrain.meshHeightAt,
+      ...layout.props.map(p=>({points:[{x:p.x,z:p.z}],radius:p.radius}))],
     setPreset: next => { forest?.setPreset(next); volcanoes?.setPreset(next); space?.setPreset(next); water?.setPreset(next);lake?.setPreset(next); },
     updateSpace: space?.update, space: space ?? undefined,
     updateForest: time => forest?.update(time), updateVolcanoes: time => { lava?.update(time); volcanoes?.update(time); lake?.update(time); } };

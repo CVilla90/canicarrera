@@ -15,7 +15,8 @@ import { Mould, type Detail } from './SceneryModels.ts';
 export interface DarkCast {
   group: Group; perches: readonly Perch[];
   setDetail: (detail: Detail) => void;
-  follow: (time: number, s: number, pack: Vector3) => void;
+  /** `party` (0-1) makes everybody cheer at once. */
+  follow: (time: number, s: number, pack: Vector3, party?: number) => void;
   dispose: () => void;
 }
 interface Actor { perch: Perch; root: Group; slots: Partial<Record<Slot, Mesh>>; glow: MeshBasicMaterial | null }
@@ -50,9 +51,9 @@ export function buildDarkCast(forest: DarkForest, stone: Material): DarkCast {
   setDetail(0);
 
   const target = new Vector3(), ember = new Color(0xffa030);
-  const follow = (time: number, s: number, pack: Vector3): void => {
+  const follow = (time: number, s: number, pack: Vector3, party = 0): void => {
     for (const { perch, root, slots, glow } of actors) {
-      const near = smooth(1.15 - Math.abs(s - perch.s) / CHEER), { kind, phase } = perch, { head, eyes, arm, spear, tail } = slots, t = time + phase * 3;
+      const near = Math.max(party, smooth(1.15 - Math.abs(s - perch.s) / CHEER)), { kind, phase } = perch, { head, eyes, arm, spear, tail } = slots, t = time + phase * 3;
       let lift = 0, tilt = 0, sway = 0;
       if (head) {
         // Always on the marbles. `abs` keeps the turn continuous when they pass behind.

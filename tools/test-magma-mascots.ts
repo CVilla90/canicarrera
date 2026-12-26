@@ -17,7 +17,7 @@ export function testMagmaMascots(check:(label:string,ok:boolean,detail?:string)=
     position:i.group.position.toArray(),rotation:i.group.rotation.toArray(),head:i.head?.rotation.toArray(),arms:[i.armL?.rotation.toArray(),i.armR?.rotation.toArray()]})));
   for(const seed of ['MAGMASHOW','MAGMA02','MAGMA03']) {
     const spec=generateSpec(seed,{palette:'magma',archetype:'descenso',generator:6}),track=buildTrack(spec.track),world=buildWorld(PALETTES.magma,track,seed);
-    const cast=buildCharacters(PALETTES.magma,track,seed,{groundAt:world.characterGroundAt,propExclusions:world.characterReservations});
+    const cast=buildCharacters(PALETTES.magma,track,seed,{propExclusions:world.characterReservations});
     const kinds=new Set(cast.instances.map(i=>i.group.userData.kind));
     species&&=['dragon','salamandra','golem'].every(kind=>kinds.has(kind))&&!kinds.has('robot');
     console.log(`       ${seed}: ${cast.instances.map(i=>i.group.userData.kind).join(', ')}`);

@@ -8,6 +8,7 @@ import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.j
 import type { GPPoint, GPPad } from './GrandPrixLayout.ts';
 import type { Track } from '@shared/track.ts';
 import { surfaceFrame } from './TrackPresentation.ts';
+import type { CrowdGaze, Watcher, WatcherPart } from './WatchingCrowd.ts';
 
 export const GP_COLORS = {
   asphalt:0x34383d, white:0xe9e7de, red:0xd6333c, grass:0x63784a,
@@ -23,24 +24,29 @@ export function padMatrix(pad:GPPad):Matrix4 {
   return new Matrix4().makeBasis(v(pad.right),new Vector3(0,1,0),v(pad.forward)).setPosition(v(pad.centre));
 }
 type Shape='box'|'bevel'|'cylinder'|'sphere';
-interface Instance {matrix:Matrix4;color:number}
+interface Instance {matrix:Matrix4;color:number;watcher?:Watcher;part?:WatcherPart}
 
 export class GrandPrixKit {
   readonly group=new Group();
   private readonly geometries=new Set<BufferGeometry>();
   private readonly materials=new Set<Material>();
   private readonly textures=new Set<Texture>();
-  private readonly buckets=new Map<Shape,Instance[]>();
+  private readonly buckets=new Map<string,Instance[]>();
+  private person:{watcher:Watcher;part:WatcherPart}|null=null;
+  /** Without a gaze nobody in this kit moves. */
+  constructor(private readonly gaze:CrowdGaze|null=null) {}
+  /** Everything added inside `build` belongs to this person and follows the race with them. */
+  part(watcher:Watcher,part:WatcherPart,build:()=>void):void {this.person=this.gaze?{watcher,part}:null;build();this.person=null;}
   private readonly local=new Matrix4();
   private readonly q=new Quaternion();
   private readonly p=new Vector3();
   private readonly size=new Vector3();
 
   add(shape:Shape,base:Matrix4,x:number,y:number,z:number,w:number,h:number,d:number,color:number,rotateZ=0):void {
-    const array=this.buckets.get(shape)||[];
+    const bucket=this.person?`${shape}:people`:shape,array=this.buckets.get(bucket)||[];
     this.q.setFromAxisAngle(new Vector3(0,0,1),rotateZ);
     this.local.compose(this.p.set(x,y,z),this.q,this.size.set(w,h,d));
-    array.push({matrix:base.clone().multiply(this.local),color});this.buckets.set(shape,array);
+    array.push({matrix:base.clone().multiply(this.local),color,...this.person});this.buckets.set(bucket,array);
   }
   box(base:Matrix4,x:number,y:number,z:number,w:number,h:number,d:number,color:number,bevel=false):void {
     this.add(bevel?'bevel':'box',base,x,y,z,w,h,d,color);
@@ -85,10 +91,11 @@ export class GrandPrixKit {
     };
     const material=new MeshStandardMaterial({color:0xffffff,roughness:.76,metalness:.04,envMapIntensity:.22});
     this.materials.add(material);
-    const color=new Color();
-    for(const [shape,instances] of this.buckets) {
-      const geometry=shapes[shape]();this.geometries.add(geometry);
-      const mesh=new InstancedMesh(geometry,material,instances.length);mesh.name=`gp-${shape}-instances`;
+    const color=new Color(),alive=this.gaze?.watch(material.clone());if(alive)this.materials.add(alive);
+    for(const [bucket,instances] of this.buckets) {
+      const people=bucket.endsWith(':people'),geometry=shapes[bucket.split(':')[0] as Shape]();this.geometries.add(geometry);
+      const mesh=new InstancedMesh(geometry,people?alive!:material,instances.length);mesh.name=`gp-${bucket.replace(':','-')}-instances`;
+      if(people) {this.gaze!.seat(geometry,instances.map(i=>({watcher:i.watcher!,part:i.part!})));mesh.customDepthMaterial=this.gaze!.depth;}
       mesh.castShadow=true;mesh.receiveShadow=true;
       instances.forEach((instance,i)=>{mesh.setMatrixAt(i,instance.matrix);mesh.setColorAt(i,color.set(instance.color));});
       mesh.instanceMatrix.needsUpdate=true;if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;

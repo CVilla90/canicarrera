@@ -33,8 +33,8 @@ export function testApex(check:(name:string,condition:boolean,detail?:string)=>v
     try {run({...fixtures[0].spec,version});}catch(error){if(error instanceof UnsupportedSimulationVersion)unsupported++;}
   }
   check('playback and batch simulation reject unsupported versions before stepping',unsupported===10);
-  check('seeded unversioned requests use v3; new unseeded requests use v7',
-    raceRequestFields({seed:'ANALYSISF1'}).generator===3&&raceRequestFields({}).generator===7);
+  check('seeded unversioned requests use v3; new unseeded requests use v8',
+    raceRequestFields({seed:'ANALYSISF1'}).generator===3&&raceRequestFields({}).generator===8);
   let invalid=0;
   for(const input of [{generator:1},{generator:5},{generator:'4'},{generator:null},{generator:3,archetype:'circuito'},{palette:'missing'},{archetype:'oval'},{seed:99}]) {
     try {raceRequestFields(input);} catch(e) {if(e instanceof RaceInputError) invalid++;}

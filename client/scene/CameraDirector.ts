@@ -9,7 +9,7 @@ import type { PresentationTimeline, PresentationSample } from './PresentationTim
 import { surfaceFrame } from './TrackPresentation.ts';
 import type { WaterFeatureLayout } from './WaterFeatureLayout.ts';
 
-export type ShotKind = 'chase' | 'side' | 'aerial' | 'trackside';
+export type ShotKind = 'chase' | 'side' | 'aerial' | 'trackside' | 'podium';
 export interface Shot {
   id: string;
   kind: ShotKind;
@@ -22,14 +22,14 @@ export interface Shot {
   stationHeight?: number;
   waterView?: boolean;
   waterFocus?: { lip: { x: number; y: number; z: number }; pool: { x: number; y: number; z: number } };
-  reason: 'default' | 'battle' | 'landmark' | 'passby' | 'split' | 'merge';
+  reason: 'default' | 'podium' | 'battle' | 'landmark' | 'passby' | 'split' | 'merge';
   /** Stable cosmetic extension; independent of physics and playback cadence. */
   extraSeconds?: number;
 }
 export interface CameraPlan { shots: Shot[]; rejected: { id: string; reason: string }[] }
 export interface ShotValidator { (shot: Shot): boolean; reason?: string }
 export const CHASE_FOV = 58;
-export const shotFov = (kind: ShotKind) => ({ chase: CHASE_FOV, side: 46, aerial: 52, trackside: 72 })[kind];
+export const shotFov = (kind: ShotKind) => ({ chase: CHASE_FOV, side: 46, aerial: 52, trackside: 72, podium: 40 })[kind];
 
 /** Half-open intervals; the final endpoint belongs to the last shot. */
 export function shotAt(plan: CameraPlan, time: number): Shot {
@@ -39,6 +39,8 @@ export function shotAt(plan: CameraPlan, time: number): Shot {
 
 /** Keep the encoded frame's opening shot for its entire forward shutter. */
 export function shutterTimes(plan: CameraPlan, time: number, duration: number, samples: number): number[] {
+  // The introduction flows into the countdown without a cut.
+  if (time < 0) return Array.from({ length: samples }, (_, i) => time + i * duration / samples);
   const shot = shotAt(plan, time), end = Math.max(shot.startTime, shot.endTime - 1e-7);
   return Array.from({ length: samples }, (_, i) => Math.min(end, Math.max(shot.startTime, time + i * duration / samples)));
 }
@@ -197,7 +199,12 @@ export function buildCameraPlan(timeline: PresentationTimeline, validate: ShotVa
       subjectIds: [], anchorS: 0, side: 1, scale: 1, reason: 'default' });
   };
   for (const shot of selected.sort((a, b) => a.startTime - b.startTime)) { chase(shot.startTime); shots.push(shot); time = shot.endTime; }
-  chase(duration);
+  if (!timeline.podium) chase(duration);
+  else {
+    chase(timeline.podiumAt);
+    shots.push({ id: 'podium', kind: 'podium', startTime: timeline.podiumAt, endTime: duration, subjectIds: timeline.summary.finishOrder.slice(0, 3).map(m => m.id),
+      anchorS: timeline.track.finishS, side: 1, scale: 1, reason: 'podium' });
+  }
   return { shots, rejected };
 }
 

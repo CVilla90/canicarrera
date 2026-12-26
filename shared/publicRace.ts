@@ -1,8 +1,9 @@
 /** Public race variants. A graph is never treated as a single spline. */
 import { caveEntry, wildCalls } from './audio/wildScore.ts';
-import type { ArchetypeName, GeneratorVersion, PaletteName, RaceSpec } from './spec.ts';
-import { generateSpec } from './generator.ts';
-import { GraphRaceSim, type GraphRaceSpec } from './graphSim.ts';
+import { isSplitGenerator, type ArchetypeName, type GeneratorVersion, type PaletteName, type RaceSpec, type SplitGenerator } from './spec.ts';
+import { evenField, generateSpec } from './generator.ts';
+import type { GraphRaceSpec } from './graphSim.ts';
+import { createGraphSim } from './graphPackSim.ts';
 import { generateSplitTrack } from './splitGenerator.ts';
 import { evaluateGraphRace } from './graphCuration.ts';
 import { createRaceSim, simulate, type SimSummary } from './sim.ts';
@@ -15,7 +16,7 @@ import type { Cubic3, Point3, SplitTrackSpec } from './trackGraph.ts';
 import { curate } from './curate.ts';
 
 export type PublicArchetypeName = ArchetypeName | 'bifurcacion';
-export type PublicGeneratorVersion = GeneratorVersion | 5;
+export type PublicGeneratorVersion = GeneratorVersion | SplitGenerator;
 export interface PublicGraphRaceSpec extends GraphRaceSpec { archetype:'bifurcacion'; palette:PaletteName }
 export type PublicRaceSpec = RaceSpec | PublicGraphRaceSpec;
 export type PublicRaceSummary = SimSummary | GraphRaceSummary;
@@ -24,7 +25,7 @@ export class RaceGenerationError extends Error {
   constructor(message='No readable complete branch layout for this seed'){super(message);this.name='RaceGenerationError';}
 }
 export function isGraphRace(spec:PublicRaceSpec): spec is PublicGraphRaceSpec {
-  return spec.version===2 && spec.generator===5 && 'kind' in spec.track && spec.track.kind==='split';
+  return isSplitGenerator(spec.generator) && spec.version===(spec.generator===9?4:2) && 'kind' in spec.track && spec.track.kind==='split';
 }
 
 /** Public g5 keeps the split itself compact; only its final common edge grows.
@@ -52,13 +53,14 @@ function earlierSplit(track:SplitTrackSpec,factor:number):SplitTrackSpec {
 }
 
 export function generateRaceSpec(seed:string, options:PublicGenerateOptions={}):PublicRaceSpec {
-  if(options.generator!==5 && options.archetype!=='bifurcacion') return generateSpec(seed,{...options,generator:options.generator,archetype:options.archetype});
-  if(options.generator!==5 || options.archetype!=='bifurcacion') throw Error('Branches require generator 5 and bifurcacion');
+  if(!isSplitGenerator(options.generator) && options.archetype!=='bifurcacion') return generateSpec(seed,{...options,generator:options.generator,archetype:options.archetype});
+  if(!isSplitGenerator(options.generator) || options.archetype!=='bifurcacion') throw Error('Branches require generator 5 or 9 and bifurcacion');
+  const generator=options.generator,version=generator===9?4:2;
   const palette=options.palette??stream(seed,'meta/public-graph-world').pick(PUBLIC_WORLD_NAMES);
-  const marbles=generateSpec(seed,{generator:4,palette,archetype:'descenso'}).marbles;
+  const drawn=generateSpec(seed,{generator:4,palette,archetype:'descenso'}).marbles,marbles=generator===9?evenField(drawn):drawn;
   for(let attempt=0;attempt<12;attempt++) {
     let track=generateSplitTrack(attempt===0?seed:`${seed}/layout/${attempt}`);
-    const raw:PublicGraphRaceSpec={version:2,generator:5,seed,simSeed:options.simSeed??seed,track,marbles,palette,archetype:'bifurcacion'};
+    const raw:PublicGraphRaceSpec={version,generator,seed,simSeed:options.simSeed??seed,track,marbles,palette,archetype:'bifurcacion'};
     const target=simulateGraphRace(raw).metrics.duration+20;
     if(attempt>=3)track=earlierSplit(track,Math.max(.35,.65-(attempt-3)*.05));
     const initial={...raw,track},baseline=simulateGraphRace(initial).metrics.duration;
@@ -80,24 +82,24 @@ export function simulateRace(spec:PublicRaceSpec, trace=true):PublicRaceSummary 
 }
 /** Both public variants cross this explicit playback boundary. */
 export function createSimulation(spec:PublicRaceSpec) {
-  return isGraphRace(spec)?new GraphRaceSim(spec):createRaceSim(spec);
+  return isGraphRace(spec)?createGraphSim(spec):createRaceSim(spec);
 }
 export function buildRaceScore(spec:PublicRaceSpec, summary:PublicRaceSummary, options:ScoreOptions={}) {
   if(isGraphRace(spec)) {
     if(!('overtakes' in summary))throw Error('Graph score needs graph observation');
     const score=buildGraphScore(spec,summary,options);
     // On a split course the cave always starts a little after the routes meet again.
-    if(spec.palette==='selvaoscura')score.wild=wildCalls(spec.seed,score.duration,(summary.events.find(e=>e.kind==='merge')?.t??Infinity)+1.5);
+    if(spec.palette==='selvaoscura')score.wild=wildCalls(spec.seed,score.duration,(summary.events.find(e=>e.kind==='merge')?.t??Infinity)+1.5+(options.lead??0));
     return score;
   }
   if('overtakes' in summary)throw Error('Legacy score needs legacy observation');
   const score=buildScore(spec,summary,options);
-  if(spec.palette==='selvaoscura')score.wild=wildCalls(spec.seed,score.duration,caveEntry(spec));
+  if(spec.palette==='selvaoscura'){const cave=caveEntry(spec);score.wild=wildCalls(spec.seed,score.duration,cave===null?null:cave+(options.lead??0));}
   return score;
 }
 
 export function curateRaces(options:PublicGenerateOptions & { seeds:string[];budgetMs?:number;exploration?:boolean;now?:()=>number }) {
-  if(options.generator!==5&&options.archetype!=='bifurcacion') return curate({...options,generator:options.generator,archetype:options.archetype});
+  if(!isSplitGenerator(options.generator)&&options.archetype!=='bifurcacion') return curate({...options,generator:options.generator,archetype:options.archetype});
   const now=options.now??Date.now,started=now();
   let best: {seed:string;spec:PublicRaceSpec;summary:PublicRaceSummary;scored:{score:number;parts:Record<string,number>}}|null=null;
   const considered:{seed:string;score:number;duration:number;leadChanges:number}[]=[];

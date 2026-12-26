@@ -1,6 +1,8 @@
 /** Internal fork observation. Reads physics; never consumes or mutates its RNG. */
-import { GraphRaceSim, type GraphRaceSpec, type GraphSimEvent } from './graphSim.ts';
-import { COUNTDOWN, OUTRO, type SimEvent, type TensionSample } from './sim.ts';
+import type { GraphRaceSim, GraphRaceSpec, GraphSimEvent } from './graphSim.ts';
+import { createGraphSim } from './graphPackSim.ts';
+import { outroSeconds } from './ceremony.ts';
+import { COUNTDOWN, type SimEvent, type TensionSample } from './sim.ts';
 import { graphPhysicalGap, graphProgress } from './trackGraph.ts';
 import { clamp } from './vec3.ts';
 
@@ -109,14 +111,14 @@ export class GraphRaceObserver {
       spread: allFinished ? finish.at(-1)!.finishTime - finish[0].finishTime : Infinity,
       leadChanges: this.overtakes.length, provisionalChanges: this.provisionalChanges,
       frontRunning: (this.ledTicks.get(finish[0].id) ?? 0) / Math.max(1, this.racingTicks), routeUse, mergeInversions },
-      endTime: sim.endTime, videoDuration: sim.endTime + OUTRO,
+      endTime: sim.endTime, videoDuration: sim.endTime + outroSeconds(sim.spec.version),
       finishOrder: finish.map(({ id, place, finishTime, routeId }) => ({ id, place, finishTime, routeId })),
       events: sim.events, overtakes: this.overtakes, tension: this.tension };
   }
 }
 
 export function simulateGraphRace(spec: GraphRaceSpec): GraphRaceSummary {
-  const sim = new GraphRaceSim(spec, true), observer = new GraphRaceObserver(); observer.update(sim);
+  const sim = createGraphSim(spec, true), observer = new GraphRaceObserver(); observer.update(sim);
   while (sim.phase !== 'finished') { sim.step(); observer.update(sim); }
   return observer.summary(sim);
 }

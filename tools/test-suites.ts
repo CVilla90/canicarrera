@@ -1,5 +1,7 @@
 /** The independent module suites, in the order `npm test` runs them. */
 import { testApex } from './test-apex.ts';
+import { testOvertaking } from './test-overtaking.ts';
+import { testCeremony } from './test-ceremony.ts';
 import { testRailway } from './test-railway.ts';
 import { testLogMagma } from './test-log-magma.ts';
 import { testMagmaMascots } from './test-magma-mascots.ts';
@@ -21,6 +23,8 @@ import { testExportLifecycle } from './test-export-lifecycle.ts';
 export type Check = (name: string, condition: boolean, detail?: string) => void;
 export const SUITES: readonly { name: string; run: (check: Check) => void | Promise<void> }[] = [
   { name: 'apex', run: testApex },
+  { name: 'overtaking', run: testOvertaking },
+  { name: 'ceremony', run: testCeremony },
   { name: 'railway', run: testRailway },
   { name: 'magma-mascots', run: testMagmaMascots },
   { name: 'log-magma', run: testLogMagma },

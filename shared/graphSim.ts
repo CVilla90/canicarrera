@@ -9,12 +9,13 @@ import { PHYSICS, type MarbleSpec } from './spec.ts';
 import { COUNTDOWN, type RacePhase } from './sim.ts';
 import { SIM_STREAMS, stream, type Rng } from './rng.ts';
 import { chooseGraphRoute } from './splitGenerator.ts';
-import { buildTrackGraph, compareGraphStandings, graphProgress, type GraphCursor, type SplitTrackSpec, type TrackGraph } from './trackGraph.ts';
+import { buildTrackGraph, compareGraphStandings, graphProgress, type GraphCursor, type PlacedEdge, type SplitTrackSpec, type TrackGraph } from './trackGraph.ts';
 import { Vec3, clamp } from './vec3.ts';
 
 export interface GraphRaceSpec {
-  version: 2;
-  generator: 5;
+  /** 2: fixed lanes (generator 5). 4: overtaking (generator 9), see `graphPackSim.ts`. */
+  version: 2 | 4;
+  generator: 5 | 9;
   seed: string;
   simSeed: string;
   track: SplitTrackSpec;
@@ -58,14 +59,14 @@ export class GraphRaceSim {
   readonly finishOrder: GraphMarbleState[] = [];
   readonly events: GraphSimEvent[] = [];
   readonly mergeOrder: number[] = [];
-  private readonly traits: ReadonlyMap<number, MarbleSpec>;
+  protected readonly traits: ReadonlyMap<number, MarbleSpec>;
   time = 0;
   steps = 0;
   phase: RacePhase = 'countdown';
   endTime = 0;
 
-  constructor(readonly spec: GraphRaceSpec, private readonly trace = false) {
-    if (spec.version !== 2 || spec.generator !== 5) throw new Error('GraphRaceSim requires internal v2/g5 spec');
+  constructor(readonly spec: GraphRaceSpec, protected readonly trace = false) {
+    if (!(spec.version === 2 && spec.generator === 5) && !(spec.version === 4 && spec.generator === 9)) throw new Error('GraphRaceSim requires a v2/g5 or v4/g9 spec');
     this.graph = buildTrackGraph(spec.track);
     if (this.graph.spec.halfWidth <= PHYSICS.marbleRadius + .05) throw new Error('Graph road is too narrow for marble contact');
     this.traits = new Map(spec.marbles.map(m => [m.id, m]));
@@ -101,7 +102,7 @@ export class GraphRaceSim {
     return out.copy(fr.p).addScaled(fr.side, lateral).addScaled(fr.d, -PHYSICS.marbleRadius);
   }
 
-  private emit(event: GraphSimEvent): void {
+  protected emit(event: GraphSimEvent): void {
     // Reserve space for all 26 essential events in an eight-marble race.
     // A prolonged contact trace must never erase a late entrant or finisher.
     if (this.events.length < (event.kind === 'collide' ? 2960 : 3000)) this.events.push(event);
@@ -116,10 +117,9 @@ export class GraphRaceSim {
       return;
     }
     const crossings: GraphSimEvent[] = [];
+    this.prepare();
     for (const marble of this.marbles) {
-      marble.wander += (marble.rng.next() * 2 - 1) * PHYSICS.wanderDrive * dt;
-      marble.wander *= Math.exp(-PHYSICS.wanderDecay * dt);
-      marble.wander = clamp(marble.wander, -PHYSICS.wanderClamp, PHYSICS.wanderClamp);
+      this.stir(marble);
       this.integrate(marble, crossings);
     }
     // Crossings are physical fractional times. Neither source array order nor
@@ -143,14 +143,28 @@ export class GraphRaceSim {
     }
   }
 
+  /** Runs once a tick, before anyone moves. The fixed-lane race has nothing to decide. */
+  protected prepare(): void {}
+
+  protected stir(marble: GraphMarbleState): void {
+    marble.wander += (marble.rng.next() * 2 - 1) * PHYSICS.wanderDrive * PHYSICS.dt;
+    marble.wander *= Math.exp(-PHYSICS.wanderDecay * PHYSICS.dt);
+    marble.wander = clamp(marble.wander, -PHYSICS.wanderClamp, PHYSICS.wanderClamp);
+  }
+
+  protected acceleration(m: GraphMarbleState, edge: PlacedEdge): number {
+    const trait = this.traits.get(m.id)!;
+    const rolling = -PHYSICS.gravity * edge.table.slopeAt(m.localS) * PHYSICS.rollingFactor -
+      trait.mu * m.v - trait.cd * m.v * m.v;
+    return rolling + (m.finished ? -PHYSICS.brake * m.v : m.wander);
+  }
+
   private integrate(m: GraphMarbleState, crossings: GraphSimEvent[]): void {
-    const trait = this.traits.get(m.id)!, dt = PHYSICS.dt;
+    const dt = PHYSICS.dt;
     let remaining = dt, elapsed = 0;
     for (let part = 0; part < 3 && remaining > 1e-12; part++) {
       const edge = this.graph.edges.get(m.edgeId)!;
-      let acceleration = -PHYSICS.gravity * edge.table.slopeAt(m.localS) * PHYSICS.rollingFactor -
-        trait.mu * m.v - trait.cd * m.v * m.v;
-      acceleration += m.finished ? -PHYSICS.brake * m.v : m.wander;
+      const acceleration = this.acceleration(m, edge);
       const stopTime = acceleration < 0 ? m.v / -acceleration : Infinity;
       const available = Math.min(remaining, stopTime);
       const nodeTime = crossingTime(edge.length - m.localS, m.v, acceleration);
@@ -185,7 +199,7 @@ export class GraphRaceSim {
     if (remaining > 1e-10) throw new Error('Graph integration exceeded bounded node transitions');
   }
 
-  private contacts(): void {
+  protected contacts(): void {
     const diameter = PHYSICS.marbleRadius * 2 * .96;
     // Eight marbles need only 28 pairs. Twelve bounded passes handle convergence
     // without a generic engine. Corrections clamp inside the committed edge.

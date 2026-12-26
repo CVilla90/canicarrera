@@ -53,7 +53,7 @@ import type { Palette } from '@shared/palette.ts';
 import type { Track } from '@shared/track.ts';
 import { COSMETIC, stream } from '@shared/rng.ts';
 import { forestPoints, planForest } from '@shared/darkForest.ts';
-import { buildPropLayout, type PropExclusionZone, type GroundHeightAt, type SceneryCourse } from './WorldLayout.ts';
+import { buildPropLayout, type PropExclusionZone, type SceneryCourse } from './WorldLayout.ts';
 import { buildDarkForestLayout, type DarkForest } from './DarkForestLayout.ts';
 import { buildDarkForest, PLANNING, type DarkForestParts } from './DarkForestWorld.ts';
 import { buildTerrainHeightfield, withTerrainHeight } from './TerrainLayout.ts';
@@ -97,13 +97,12 @@ export interface WorldParts {
   lavaLake?: LavaLake | null;
   lavaPonds?: readonly LavaLake[];
   characterReservations?: readonly PropExclusionZone[];
-  characterGroundAt?: GroundHeightAt;
   /** Where Mid and High may grow ground cover. */
   coverSite?: CoverSite;
   updateWater?: (time: number) => void;
   updateForest?: (time: number) => void;
   updateVolcanoes?: (time: number) => void;
-  updateSpace?: (time: number, camera: Vector3) => void;
+  updateSpace?: (time: number, camera: Vector3, pack?: Vector3, party?: number) => void;
   /** Space paints its sky and planets once, and lights the race from its own sun. */
   space?: SpaceWorld;
   /** The Dark Forest, whose light and track follow its own layout. */
@@ -124,7 +123,7 @@ export function buildDarkWorld(course: SceneryCourse, palette: Palette, seed: st
   const coverSite: CoverSite = { course: { ...course, clearancePlan: above }, groundAt: forest.terrain.meshHeightAt,
     exclusions: [...forest.exclusions, ...attribution.propExclusions, ...(mouth ? [{ points: [{ x: mouth.x + mouth.hx * 6, z: mouth.z + mouth.hz * 6 }], radius: 19 }] : [])] };
   return { group, motes, coverSite, setPiece: null, attribution, water: forest.water, setPreset: parts.setPreset, updateForest: parts.update, dark: { forest, parts },
-    characterReservations: [...forest.exclusions, ...attribution.propExclusions], characterGroundAt: forest.terrain.meshHeightAt };
+    characterReservations: [...forest.exclusions, ...attribution.propExclusions] };
 }
 
 /**
@@ -1013,7 +1012,7 @@ export function buildWorld(
     exclusions: [...(setPiece ? [setPiece.propExclusion] : []), ...(water ? [water.bankExclusion] : []), ...(railway?.propExclusions ?? []),
       ...volcanoExclusions, ...attribution.propExclusions] };
   return { group, motes, setPiece, attribution, setPreset, coverSite, water, lavaLake, lavaPonds, updateWater, updateForest, updateVolcanoes,
-    characterReservations,characterGroundAt:terrain?.meshHeightAt };
+    characterReservations };
 }
 
 /**

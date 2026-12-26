@@ -20,7 +20,7 @@ export interface DarkForestParts {
   setPreset: (preset: string) => void;
   update: (time: number) => void;
   /** Everything that depends on where the race is: air, travelling light, glints. */
-  follow: (time: number, s: number, pack: Vector3) => AirState;
+  follow: (time: number, s: number, pack: Vector3, party?: number) => AirState;
   dispose: () => void;
 }
 type Shape = (detail: Detail) => BufferGeometry;
@@ -143,8 +143,8 @@ export function buildDarkForest(forest: DarkForest, preset: string): DarkForestP
   const update = (time: number): void => {
     wind.value = beams.time.value = mist.time.value = fire.time.value = flies.time.value = swarm.time.value = halos.time.value = time; if (embers) embers.time.value = time;
     for (const w of waters) w.update(time); water?.update(time); };
-  const follow = (time: number, at: number, centre: Vector3): AirState => {
-    const now = air(at); cast.follow(time, at, centre); life.follow(time, now, centre); pack.value.copy(centre); mask.follow(centre); sky.air.value.copy(now.fog); sky.open.value = now.open; mist.color.value.copy(now.fog).lerp(now.skyLight, .16);
+  const follow = (time: number, at: number, centre: Vector3, party = 0): AirState => {
+    const now = air(at); cast.follow(time, at, centre, party); life.follow(time, now, centre); pack.value.copy(centre); mask.follow(centre); sky.air.value.copy(now.fog); sky.open.value = now.open; mist.color.value.copy(now.fog).lerp(now.skyLight, .16);
     lift.copy(centre); lift.y += 3.1; company.position.copy(lift); company.color.copy(now.companyColor); company.intensity = 46 * now.company * (.96 + .04 * Math.sin(time * 2.3));
     swarm.points.position.copy(centre); swarm.strength.value = Math.min(1, now.company); flies.strength.value = 1 - now.open * .8;
     // Two lamps take turns along the cave. Each is dark whenever it moves to its next place.

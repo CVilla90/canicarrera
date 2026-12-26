@@ -1,12 +1,13 @@
 /** v2 taste with the same renderer-free composition gate as the actual client. */
-import { GraphRaceSim, type GraphRaceSpec } from './graphSim.ts';
+import type { GraphRaceSpec } from './graphSim.ts';
+import { createGraphSim } from './graphPackSim.ts';
 import { GraphRaceObserver, scoreGraphRace, type GraphRaceSummary } from './graphObservation.ts';
 import { buildGraphSplitShot, graphSplitReadability, type GraphCompositionTrace } from './graphComposition.ts';
 import { COUNTDOWN } from './sim.ts';
 import { PHYSICS } from './spec.ts';
 
 export function evaluateGraphRace(spec: GraphRaceSpec) {
-  const sim = new GraphRaceSim(spec, true), observer = new GraphRaceObserver(), graph = sim.graph;
+  const sim = createGraphSim(spec, true), observer = new GraphRaceObserver(), graph = sim.graph;
   const ids = sim.marbles.map(m => m.id), edgeIds = [...graph.edges.keys()], count = ids.length;
   const rows = new Map(ids.map((id, row) => [id, row]));
   const maxTicks = Math.ceil((PHYSICS.maxRaceSeconds + COUNTDOWN) / PHYSICS.dt) + 3;

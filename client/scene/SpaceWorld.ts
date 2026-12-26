@@ -54,22 +54,23 @@ function belt(rocks: readonly Rock[], material: MeshStandardMaterial, name: stri
 
 // ---------------------------------------------------------------- visitors
 
-function visitorMaterial(time: { value: number }, eye: { value: Vector3 }): MeshStandardMaterial {
+/** Visitors turn to the marbles, and jump as they come near. */
+function visitorMaterial(time: { value: number }, pack: { value: Vector3 }, party: { value: number }): MeshStandardMaterial {
   const m = new MeshStandardMaterial({ vertexColors: true, roughness: .62, metalness: .04, fog: false });
   m.onBeforeCompile = (shader) => {
-    shader.uniforms.uTime = time; shader.uniforms.uEye = eye;
-    shader.vertexShader = `attribute vec3 aPivot; attribute vec2 aMove; attribute float aPhase; uniform float uTime; uniform vec3 uEye; ${TURN}\n${shader.vertexShader}`
+    shader.uniforms.uTime = time; shader.uniforms.uPack = pack; shader.uniforms.uParty = party;
+    shader.vertexShader = `attribute vec3 aPivot; attribute vec2 aMove; attribute float aPhase; uniform float uTime, uParty; uniform vec3 uPack; ${TURN}\n${shader.vertexShader}`
       .replace('#include <beginnormal_vertex>', /* glsl */ `
-        vec3 seat = instanceMatrix[3].xyz, look = uEye - seat; float cheer = smoothstep(52., 17., length(look)), t = uTime + aPhase * 3., swing = 0.; vec3 pin = vec3(0., 0., 1.);
+        vec3 seat = instanceMatrix[3].xyz, look = uPack - seat; float cheer = max(uParty, smoothstep(52., 17., length(look))), t = uTime + aPhase * 3., swing = 0.; vec3 pin = vec3(0., 0., 1.);
         if (aMove.x > 2.5) swing = aMove.y * sin(t * 2.1 + aPivot.x * 5.) * .17; else if (aMove.x > 1.5) { pin = vec3(0., 1., 0.); swing = sin(t * (9. + 4. * aPhase * .1)) * .55; } else if (aMove.x > .5) swing = aMove.y * (-1.05 * (1. - cheer) + sin(t * 9.5 + aMove.y) * .42 * cheer + sin(t * 1.3) * .06);
         float yaw = atan(look.x, look.z) + sin(t * 1.9) * .05, hop = abs(sin(t * 5.2)) * .34 * cheer; vec3 objectNormal = turned(turned(normal, pin, swing), vec3(0., 1., 0.), yaw);`)
       .replace('#include <begin_vertex>', 'vec3 transformed = aPivot + turned(position - aPivot, pin, swing); transformed.y *= 1. + .035 * sin(t * 2.4) + (hop - .1) * .16 * cheer; transformed.x += transformed.y * sin(t * 2.6) * .05 * cheer; transformed = turned(transformed, vec3(0., 1., 0.), yaw); transformed.y += hop;');
   };
-  m.customProgramCacheKey = () => 'space-visitor-v2'; return m;
+  m.customProgramCacheKey = () => 'space-visitor-v3'; return m;
 }
 const padGeometry = (d: Detail): BufferGeometry => new Clay(d).rod([0, -.12, 0], .92, .2, 0x8d99a8).rod([0, -.3, 0], .6, .3, 0x4a5563).build();
-function seats(berths: readonly Berth[], time: { value: number }, eye: { value: Vector3 }, stone: MeshStandardMaterial): Piece & { group: Group } {
-  const group = new Group(), material = visitorMaterial(time, eye), pads = new Levels(padGeometry), levels: Levels<BufferGeometry>[] = [pads], swap: ((d: Detail) => void)[] = [], m = new Matrix4(), still = new Quaternion(); group.name = 'space-visitors';
+function seats(berths: readonly Berth[], time: { value: number }, pack: { value: Vector3 }, party: { value: number }, stone: MeshStandardMaterial): Piece & { group: Group } {
+  const group = new Group(), material = visitorMaterial(time, pack, party), pads = new Levels(padGeometry), levels: Levels<BufferGeometry>[] = [pads], swap: ((d: Detail) => void)[] = [], m = new Matrix4(), still = new Quaternion(); group.name = 'space-visitors';
   const fill = (mesh: InstancedMesh, list: readonly Berth[], drop: number, scale: number, by = false): void => { list.forEach((b, i) => { const k = by ? b.scale * scale : scale; mesh.setMatrixAt(i, m.compose(new Vector3(b.x, b.y - drop, b.z), still, new Vector3(k, k, k))); }); mesh.instanceMatrix.needsUpdate = true; mesh.frustumCulled = false; group.add(mesh); };
   for (const kind of new Set(berths.map((b) => b.kind)) as Set<Visitor>) {
     const list = berths.filter((b) => b.kind === kind), level = new Levels((d) => visitorGeometry(kind, d)), phase = new InstancedBufferAttribute(Float32Array.from(list, (b) => b.phase), 1), mesh = new InstancedMesh(level.at(0), material, list.length); mesh.name = `space-visitor-${kind}`; fill(mesh, list, 0, 1.12, true); levels.push(level);
@@ -124,21 +125,21 @@ function gate(at: SpaceLayout['gate']): Group {
   const lamps = new InstancedMesh(new CylinderGeometry(.16, .16, .95, 10).rotateX(Math.PI / 2), new MeshBasicMaterial({ color: new Color(2.4, 1.6, .5), fog: false }), 16), m = new Matrix4(); lamps.name = 'space-gate-lamps'; for (let i = 0; i < 16; i++) { const a = i / 16 * Math.PI * 2; lamps.setMatrixAt(i, m.makeTranslation(Math.cos(a) * (at.radius + .32), Math.sin(a) * (at.radius + .32), 0)); } group.add(lamps); return group;
 }
 
-export interface SpaceWorld { group: Group; layout: SpaceLayout; sun: Vector3; update: (time: number, camera: Vector3) => void; setPreset: (preset: string) => void; prepare: (renderer: WebGLRenderer) => void; dispose: () => void }
+export interface SpaceWorld { group: Group; layout: SpaceLayout; sun: Vector3; update: (time: number, camera: Vector3, pack?: Vector3, party?: number) => void; setPreset: (preset: string) => void; prepare: (renderer: WebGLRenderer) => void; dispose: () => void }
 const TONES = [0x3a6bff, 0xe0327a, 0x12b8a6, 0x8a3df0, 0xff7a2e];
 
 /** Starts out as the camera planner needs it, with every rock in place. The scene sets the tier afterwards, so all tiers get the same shots. */
 export function buildSpaceWorld(course: SceneryCourse, seed: string, palette?: Palette): SpaceWorld {
-  const group = new Group(), layout = buildSpaceLayout(course, seed), time = { value: 0 }, eye = { value: new Vector3() }, pieces: Piece[] = [], put = <T extends Piece & { group: Group }>(piece: T): void => { group.add(piece.group); pieces.push(piece); }; group.name = 'space-world';
+  const group = new Group(), layout = buildSpaceLayout(course, seed), time = { value: 0 }, marbles = { value: new Vector3() }, joy = { value: 0 }, pieces: Piece[] = [], put = <T extends Piece & { group: Group }>(piece: T): void => { group.add(piece.group); pieces.push(piece); }; group.name = 'space-world';
   const own = !palette || palette.name === 'space', sky = buildSpaceSky(layout, seed, own ? TONES : [palette.ringA, palette.ringB, palette.wire, palette.finish, palette.ringA], own ? 0x050a1c : palette.background); group.add(sky.group.sky, sky.group.stars); pieces.push(sky as Piece);
   const star = layout.sights.find((s) => s.kind === 'sun')!, sun = new Vector3(star.x, star.y, star.z), metal = new MeshStandardMaterial({ vertexColors: true, metalness: .35, roughness: .42, fog: false }), lamp = new MeshBasicMaterial({ vertexColors: true, color: new Color(1.9, 1.9, 1.9), fog: false });
   for (const sight of layout.sights) put(sight.kind === 'sun' ? buildSun(sight) : sight.kind === 'black-hole' ? buildBlackHole(sight, sky.cube) : sight.kind === 'galaxy' ? buildGalaxy(sight) : sight.kind === 'supernova' ? buildRemnant(sight) : sight.kind === 'pulsar' ? buildPulsar(sight) : sight.kind === 'station' ? station(sight, metal, lamp) : buildPlanet(sight, sun));
   const stone = rockMaterial(time), rocks = belt(layout.rocks, stone, 'space-asteroids', [2, 4, 8], [.45, .75, 1]); rocks.meshes.forEach((m) => group.add(m)); pieces.push(rocks);
-  put(seats(layout.berths, time, eye, stone)); put(traffic(layout.lines, sun, time, metal, lamp)); group.add(gate(layout.gate));
+  put(seats(layout.berths, time, marbles, joy, stone)); put(traffic(layout.lines, sun, time, metal, lamp)); group.add(gate(layout.gate));
   const specks = glowPoints(layout.dust.map((p, i) => ({ ...p, size: .045 + (i % 7) * .012, color: i % 5 ? [.55, .72, 1] as const : [1, .8, .5] as const, phase: i * .37 % 6.28 })), .25, .35); specks.points.name = 'space-dust'; specks.points.raycast = () => {}; group.add(specks.points);
   pieces.push({ update: (now) => { specks.time.value = now; }, setDetail: (d) => specks.points.geometry.setDrawRange(0, Math.round(layout.dust.length * [.4, .7, 1][d])) });
   let detail: Detail = 1; const setPreset = (value: string): void => { detail = value === 'ligero' ? 0 : value === 'estandar' ? 1 : 2; pieces.forEach((p) => p.setDetail?.(detail)); };
   return { group, layout, sun, setPreset, prepare: (renderer) => { pieces.forEach((p) => p.prepare?.(detail)); paintAll(renderer); }, dispose: () => pieces.forEach((p) => p.dispose?.()),
-    update: (now, camera) => { time.value = now; eye.value.copy(camera); pieces.forEach((p) => p.update?.(now, camera)); } };
+    update: (now, camera, pack = camera, party = 0) => { time.value = now; marbles.value.copy(pack); joy.value = party; pieces.forEach((p) => p.update?.(now, camera)); } };
 }
 

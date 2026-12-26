@@ -111,16 +111,16 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
       await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(oldSeed)} && window.__canicarrera?.isRunning`,120000,'configured race');
       const configured=await state();assert.equal(configured.spec.palette,'grandprix');assert.equal(configured.spec.archetype,'circuito');
-      assert.equal(configured.spec.generator,7);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
+      assert.equal(configured.spec.generator,8);assert.equal(configured.genre,'latin');assert.equal(configured.billboard,null);
       passed(`${width}px setup: GP default, explicit Random/legacy choices, Cancel, and configured start`);
       await click('nueva carrera|new race');
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('input[name="race-world"]')].map(o=>o.value)`),['','space','selvaoscura','jungla','desierto','glaciar','magma','grandprix']);
       await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','rock');
       const beforeBranch=(await state()).spec.seed;await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(beforeBranch)} && window.__canicarrera?.isRunning`,120000,'configured public branch');
-      const branch=await state();assert.equal(branch.spec.version,2);assert.equal(branch.spec.generator,5);assert.equal(branch.spec.archetype,'bifurcacion');assert.equal(branch.spec.palette,'space');
+      const branch=await state();assert.equal(branch.spec.version,4);assert.equal(branch.spec.generator,9);assert.equal(branch.spec.archetype,'bifurcacion');assert.equal(branch.spec.palette,'space');
       await click('^copiar enlace$|^copy link$');const branchLink=await evaluate(page,'navigator.clipboard.readText()');
-      assert.equal(new URL(branchLink).searchParams.get('g'),'5');
+      assert.equal(new URL(branchLink).searchParams.get('g'),'9');
       await boot(branchLink);assert.deepEqual(await state(),branch);
       await page.call('Network.setBlockedURLs',{urls:[`${origin}/api/race`]});await boot(branchLink);assert.deepEqual(await state(),branch);
       await page.call('Network.setBlockedURLs',{urls:[]});
@@ -148,6 +148,10 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     assert.ok(await evaluate(page,`Boolean(window.__canicarrera.snapshot()) && !/creando|creating/i.test(document.querySelector('[role="alert"]').textContent)`));
     await click('^cerrar$|^close$');
     passed('unavailable branch generation shows a recoverable notice and preserves the previous race');
+    const introLink=new URL(url);introLink.searchParams.set('intro','1');await boot(introLink.href);
+    assert.equal(await evaluate(page,'window.__canicarrera.lead'),5);assert.equal(new URL(await evaluate(page,'location.href')).searchParams.get('intro'),'1');
+    await boot(url);assert.equal(await evaluate(page,'window.__canicarrera.lead'),0);
+    passed('the marbles introduction shows only when the link asks for it');
     // Return to the requested export fixture, with auto-next disabled on reload.
     await boot(url);
     return {checks,copiedLink:copied,exportSpec:(await state()).spec};

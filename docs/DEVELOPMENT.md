@@ -31,6 +31,31 @@ Replacing a race is expected to be safe and frequent. `RaceScene.load()` first
 disposes the previous world's GPU resources, rebuilds from the new immutable
 specification, restarts at time zero, and leaves race outcomes unchanged.
 
+### Before and after the race
+
+- `shared/ceremony.ts` holds every time of the introduction and the podium. Picture,
+  music, camera and export read it; never repeat one of its numbers elsewhere.
+- Race time 0 is the start of the countdown. The introduction is at **negative** times:
+  `timeline.lead` is 5 or 0, `scene.clock` may be negative, and frame `n` of an export is
+  `n * dt - lead`. Score time is race time plus `lead`.
+- Wind, water, animals and anything else that loops gets `time + lead`, never a negative number.
+- `Ceremony.ts` and `Podium.ts` give poses as pure functions of time. `timeline.podium` must be set
+  before `buildCameraPlan`, so the podium becomes the last shot of the plan.
+- `choosePodiumSite` tests real sight lines against the scenery. A new world needs no podium
+  work, but look at a few.
+- `hasPodium(version)` keeps the short ending for versions 1 and 2: an old link keeps
+  its race, its music and its length.
+- `snapshot.settled`, not `phase === 'finished'`, says the page may cover the picture.
+- Spectators take the point to look at (`pack`) and how much to celebrate (`party`) from
+  `RaceScene`. Rhythms have a fixed speed and only their size changes: a speed that depends on
+  distance makes them shake late in a race.
+
+### Simulation versions
+
+- v1 `RaceSim` and v2 `GraphRaceSim` are frozen. v3 `PackSim` and v4 `GraphPackSim` have overtaking.
+- Since release, v3 and v4 are frozen too: change a race only by adding a version.
+  `test-overtaking.ts` holds digests of nine links.
+
 ## Quick-win UI contracts
 
 ### Timing tower
@@ -401,7 +426,7 @@ time across nodes, and orders fractional merge/finish crossings by time then ID.
 Contact resolution uses actual positions, clamps inside already committed edges,
 and bounds corrections near tangential grazes. Keep capacity for route/finish
 events when contact traces reach their cap. `PublicRaceSpec` explicitly
-discriminates v1/g3,g4,g6 and v2/g5. All public factories, links, HTTP requests,
+discriminates v1/g3,g4,g6,g7, v2/g5, v3/g8 and v4/g9. All public factories, links, HTTP requests,
 offline fallback, observation, audio, presentation and export dispatch at this
 boundary; never cast a graph to the legacy Track or simulate it with v1.
 

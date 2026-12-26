@@ -58,20 +58,20 @@ import { COSMETIC, stream, type Rng } from '@shared/rng.ts';
 import { clamp } from '@shared/vec3.ts';
 import type { SetPieceArcExclusion } from './SetPieceLayout.ts';
 import { buildMagmaMascot, MAGMA_MASCOT_RADIUS } from './MagmaCharacters.ts';
-import { clearsTrackPlan, clearsPropExclusions, sampleTrackPlan, type SceneryCourse, type PropExclusionZone, type GroundHeightAt } from './WorldLayout.ts';
+import { islandLook, islandPebbles, islandRock } from './FloatingIsland.ts';
+import { clearsTrackPlan, clearsPropExclusions, sampleTrackPlan, type SceneryCourse, type PropExclusionZone } from './WorldLayout.ts';
 
 /**
  * How close the leader has to be before a character starts celebrating, metres
  * of arc length. Roughly two seconds of racing at full speed, so the reaction
  * begins before the pack arrives rather than after it has gone.
  */
-const EXCITEMENT_RANGE = 26;
+const EXCITEMENT_RANGE = 32;
 const SET_PIECE_SPECTATOR_MARGIN = 2.5;
 
 export interface CharacterLayoutOptions {
   exclusions?: readonly SetPieceArcExclusion[];
   propExclusions?: readonly PropExclusionZone[];
-  groundAt?: GroundHeightAt;
 }
 
 export function clearsCharacterExclusions(
@@ -111,6 +111,10 @@ interface CharacterInstance {
   group: Group;
   /** Arc length it stands beside, so it can react as the pack arrives. */
   s: number;
+  /** The floating platform, which drifts a little and faces the track. */
+  stand: Group;
+  standY: number;
+  pebbles: Object3D;
   /** Idle offset, so a row of characters does not bob in unison. */
   phase: number;
   speed: number;
@@ -679,46 +683,39 @@ function buildRobot(shop: Workshop): Built {
 // ---------------------------------------------------------------- placement
 
 /**
- * The plinth every character stands on.
+ * The floating platform every character stands on.
  *
  * Characters have to be at the height of the *track*, not the height of the
  * ground: surface worlds put the terrain eleven metres below the chute, so a
  * character standing on it would be a speck at the bottom of frame in a shot
- * framed on the marbles. A small platform beside the track puts them in the
- * shot, which is the entire reason they exist.
+ * framed on the marbles. A small island beside the track puts them in the shot,
+ * which is the entire reason they exist.
  *
- * On a surface world it gets a support post disappearing down into the fog, so
- * it reads as a viewing platform. Orbit worlds skip the post — things float
- * there by definition.
+ * It used to stand on a post. A row of posts is what the eye followed instead of
+ * the race, so now it floats, with a few loose stones around it.
  */
-function buildPlinth(shop: Workshop, palette: Palette, grounded: boolean, supportHeight=16): Group {
-  const group = new Group();
-  // `trackColor`, not `ground`. The jungle's terrain is 0x24491f — near-black —
-  // so a plinth painted with it puts a dark green character on a dark green disc
-  // in a dark green world. The track colours are the ones already chosen to be
-  // LOOKED AT rather than to recede, which is exactly what a platform needs.
-  const colour = palette.name==='magma'?0x42363b:palette.kind === 'surface' ? palette.trackColor : palette.wire;
-  const material = shop.mat(colour, { rough: 0.9, emissive: 0.05 });
-
-  const top = new Mesh(shop.geo('plinth:top', () => new CylinderGeometry(1.25, 1.4, 0.36, 14)), material);
-  top.position.y = -0.18;
+function buildPlatform(shop: Workshop, palette: Palette, turn: number): { group: Group; pebbles: Object3D } {
+  const group = new Group(), look = islandLook(palette);
+  const top = new Mesh(shop.geo('platform:top', () => new CylinderGeometry(1.25, 1.36, 0.3, 18)), shop.mat(look.rim, { rough: 0.9, emissive: look.glow }));
+  top.position.y = -0.15;
   group.add(top);
 
-  const rim = new Mesh(shop.geo('plinth:rim', () => new CircleGeometry(1.25, 14)), shop.mat(colour, { rough: 0.75, emissive: 0.12 }));
-  rim.rotation.x = -Math.PI / 2;
-  rim.position.y = 0.001;
-  group.add(rim);
+  const cover = new Mesh(shop.geo('platform:cover', () => new CircleGeometry(1.25, 18)), shop.mat(look.top, { rough: 0.8, emissive: 0.12 }));
+  cover.rotation.x = -Math.PI / 2;
+  cover.position.y = 0.001;
+  group.add(cover);
 
-  if (grounded) {
-    const post = new Mesh(
-      shop.geo('plinth:post', () => new CylinderGeometry(0.36, 0.44, 1, 8)),
-      material,
-    );
-    post.scale.y=supportHeight;post.position.y = -.4-supportHeight/2;
-    group.add(post);
-  }
+  const stone = shop.mat(look.body, { rough: 0.92, emissive: look.glow });
+  const rock = new Mesh(shop.geo('platform:rock', () => islandRock()), stone);
+  rock.position.y = -0.28;
+  rock.scale.set(1.34, 1.75, 1.34);
+  rock.rotation.y = turn;
+  group.add(rock);
 
-  return group;
+  const pebbles = new Mesh(shop.geo('platform:pebbles', () => islandPebbles()), stone);
+  pebbles.scale.setScalar(1.45);
+  group.add(pebbles);
+  return { group, pebbles };
 }
 
 /**
@@ -744,9 +741,7 @@ export function buildCharacters(
   }
 
   const rng: Rng = stream(seed, COSMETIC.characters);
-  const grounded = palette.kind === 'surface';
   const magma=palette.name==='magma',plan=magma?sampleTrackPlan(track):null;
-  const up = new Vector3();
   const forward = new Vector3();
 
   for (let i = 0; i < count; i++) {
@@ -772,9 +767,6 @@ export function buildCharacters(
     // while a race goes past behind it.
     forward.set(-frame.side.x * side, 0, -frame.side.z * side).normalize();
     stand.rotation.y = Math.atan2(forward.x, forward.z);
-    // Tilt the plinth with the local up so it does not float at an angle to the
-    // chute on a steep section.
-    up.set(-frame.d.x, -frame.d.y, -frame.d.z).normalize();
 
     if(magma&&plan) {
       let placed=false;
@@ -789,9 +781,8 @@ export function buildCharacters(
       }
       if(!placed)continue;
     }
-    const groundY=options.groundAt?.(stand.position.x,stand.position.z);
-    const supportHeight=magma&&groundY!==undefined?Math.max(.2,stand.position.y-.4-groundY):16;
-    stand.add(buildPlinth(shop, palette, grounded,supportHeight));
+    const platform = buildPlatform(shop, palette, i * 2.4);
+    stand.add(platform.group);
 
     const picked = rng.pick(palette.characters);
     const kind = magma?(['dragon','salamandra','dragon','golem'] as const)[i%4]:picked;
@@ -804,6 +795,9 @@ export function buildCharacters(
 
     instances.push({
       group: built.group,
+      stand,
+      standY: stand.position.y,
+      pebbles: platform.pebbles,
       s,
       phase: rng.range(0, Math.PI * 2),
       speed: rng.range(0.75, 1.35),
@@ -821,8 +815,14 @@ export function buildCharacters(
 
 // ---------------------------------------------------------------- animation
 
+/** 0 to 1 and back over a slice of a repeating cycle. Lets each spectator act on its own now and then. */
+const spell = (cycle: number, from: number, to: number): number => {
+  const at = cycle - Math.floor(cycle);
+  return at <= from || at >= to ? 0 : Math.sin(((at - from) / (to - from)) * Math.PI);
+};
+
 /**
- * Idles the cast, and makes it celebrate when the race arrives.
+ * Idles the cast, keeps it watching the race, and makes it celebrate when the race arrives.
  *
  * `time` is **sim time**, never a wall clock. That is what makes the exported
  * video match the preview: the export loop advances the sim by a fixed step per
@@ -831,48 +831,78 @@ export function buildCharacters(
  *
  * `leaderS` closes the loop between the race and the world — a character starts
  * waving as the leader comes into range, not on a timer, which is why they feel
- * like spectators rather than decoration.
+ * like spectators rather than decoration. `pack` is where the marbles are, so
+ * everyone turns to follow them, and `party` (0-1) makes the whole cast
+ * celebrate at once, wherever the marbles stand.
+ *
+ * Every rhythm runs at a fixed speed and only its size changes. A speed that
+ * depended on the distance would race through a minute of phase in one second.
  */
-export function updateCharacters(cast: CharacterCast, time: number, leaderS: number): void {
+export function updateCharacters(cast: CharacterCast, time: number, leaderS: number, pack?: Vector3, party = 0): void {
   for (const instance of cast.instances) {
-    const excitement = clamp(1 - Math.abs(leaderS - instance.s) / EXCITEMENT_RANGE, 0, 1);
-    const beat = time * instance.speed * (1.4 + excitement * 3.4) + instance.phase;
-    const swing = Math.sin(beat);
+    const near = clamp(1.12 - Math.abs(leaderS - instance.s) / EXCITEMENT_RANGE, 0, 1);
+    const excitement = Math.max(near, party);
+    const t = time * instance.speed + instance.phase;
+    const calm = Math.sin(t * 1.4);
+    const wild = Math.sin(t * 5.6);
+    const swing = calm + (wild - calm) * excitement;
+    // Even with nothing going past, each one hops or waves every few seconds.
+    const restless = spell(t * 0.13, 0.1, 0.32);
+    const wave = spell(t * 0.13, 0.55, 0.84);
     const group = instance.group;
+
+    instance.stand.position.y = instance.standY + Math.sin(time * 0.7 + instance.phase * 2) * 0.13;
+    instance.pebbles.rotation.y = time * 0.16 + instance.phase;
+
+    let turn = 0;
+    let nod = 0;
+    if (pack) {
+      const { stand } = instance;
+      const x = pack.x - stand.position.x;
+      const z = pack.z - stand.position.z;
+      const cos = Math.cos(stand.rotation.y);
+      const sin = Math.sin(stand.rotation.y);
+      const across = x * cos - z * sin;
+      const ahead = x * sin + z * cos;
+      // `abs` keeps the turn continuous when the marbles pass behind.
+      turn = Math.atan2(across, Math.abs(ahead) + 1.5);
+      nod = clamp(-Math.atan2(pack.y - instance.standY - 1.6, Math.hypot(x, z) + 2) * 0.7, -0.5, 0.5);
+    }
+    const look = instance.style === 'hover' ? calm * 0.12 : 0;
+    group.rotation.y = turn * 0.62 + look;
 
     switch (instance.style) {
       case 'hover':
-        group.position.y = instance.baseY + swing * (0.14 + excitement * 0.18);
-        group.rotation.y = Math.sin(beat * 0.34) * 0.5 + excitement * Math.sin(beat) * 0.3;
+        group.position.y = instance.baseY + swing * (0.14 + excitement * 0.24) + restless * 0.25;
         break;
       case 'sway':
-        // Coiled things sway rather than jump. Amplitude, not frequency, is what
-        // reads as excitement here.
-        group.rotation.z = swing * (0.05 + excitement * 0.14);
-        group.position.y = instance.baseY + Math.abs(swing) * excitement * 0.16;
+        // Coiled things sway first and bounce second. Amplitude, not frequency,
+        // is what reads as excitement here.
+        group.rotation.z = calm * 0.05 * (1 - excitement) + wild * 0.15 * excitement;
+        group.position.y = instance.baseY + Math.abs(wild) * excitement * 0.3 + restless * 0.16;
         break;
       case 'bob':
-        // A little hop, and only when there is something to hop about.
-        group.position.y = instance.baseY + Math.abs(swing) * (0.05 + excitement * 0.42);
-        group.rotation.z = Math.sin(beat * 0.5) * 0.04;
+        group.position.y = instance.baseY + Math.abs(calm) * 0.05 + Math.abs(wild) * excitement * 0.62 + Math.abs(Math.sin(t * 4)) * restless * 0.3;
+        group.rotation.z = calm * 0.04;
         break;
     }
 
     if (instance.head) {
       instance.head.rotation.z = swing * 0.08 * (1 + excitement);
-      instance.head.rotation.x = Math.sin(beat * 0.7) * 0.05;
+      instance.head.rotation.x = nod + Math.sin(t) * 0.05;
+      instance.head.rotation.y = clamp(turn * 0.45, -0.7, 0.7);
     }
 
     // Arms go up as the pack arrives. Both together, because that is cheering;
-    // alternating would read as walking.
+    // alternating would read as walking. One alone is a wave.
     if (instance.armL && instance.armR) {
-      const raise = excitement * (0.9 + swing * 0.55);
+      const raise = excitement * (0.95 + wild * 0.55);
       instance.armL.rotation.z = -0.4 - raise;
-      instance.armR.rotation.z = 0.4 + raise;
+      instance.armR.rotation.z = 0.4 + Math.max(raise, wave * (1.25 + Math.sin(time * 9 + instance.phase) * 0.35));
     }
 
     if (instance.glow) {
-      instance.glow.color.setHSL(0.13, 0.9, 0.5 + excitement * 0.35 + swing * 0.05 * excitement);
+      instance.glow.color.setHSL(0.13, 0.9, 0.5 + excitement * 0.35 + wild * 0.05 * excitement);
     }
   }
 }

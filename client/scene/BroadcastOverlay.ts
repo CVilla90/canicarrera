@@ -1,16 +1,31 @@
 /** Small camera-attached leaderboard drawn into preview/export pixels. */
-import { CanvasTexture, Group, LinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
+import { CanvasTexture, Group, LinearFilter, LinearMipmapLinearFilter, Mesh, MeshBasicMaterial, PlaneGeometry, SRGBColorSpace } from 'three';
 import { COUNTDOWN } from '@shared/sim.ts';
 import type { RaceSpec } from '@shared/spec.ts';
 import { STRINGS, type Lang } from '../i18n.ts';
+import { VIDEO_ATTRIBUTION } from '../branding.ts';
 import { rivalFor } from './RivalRoster.ts';
 import { drawRivalEmblem } from './RivalEmblem.ts';
 interface BroadcastTimeline { summary: { endTime: number; finishOrder: { id: number }[] }; firstFinishTime: number }
 interface BroadcastSample { standings: ArrayLike<number> }
 
+/** The brand stays in the corner for the first seconds of the video, then leaves the picture to the race. */
+export const LOGO_SECONDS = 10;
+const LOGO = [768, 160] as const;
+
+function logoTexture(): CanvasTexture {
+  const canvas = document.createElement('canvas'); [canvas.width, canvas.height] = LOGO; const ctx = canvas.getContext('2d')!;
+  ctx.shadowColor = 'rgba(0,0,0,.75)'; ctx.shadowBlur = 16; ctx.shadowOffsetY = 3;
+  const ball = ctx.createRadialGradient(66, 62, 6, 80, 80, 58); ball.addColorStop(0, '#fff3c4'); ball.addColorStop(.35, '#ffc53d'); ball.addColorStop(1, '#a86a06');
+  ctx.fillStyle = ball; ctx.beginPath(); ctx.arc(80, 80, 50, 0, Math.PI * 2); ctx.fill();
+  ctx.fillStyle = '#ffffff'; ctx.textBaseline = 'middle'; ctx.font = 'italic 900 84px Arial, sans-serif'; ctx.fillText(VIDEO_ATTRIBUTION.brand, 150, 84, 600);
+  const map = new CanvasTexture(canvas); map.colorSpace = SRGBColorSpace; map.minFilter = LinearMipmapLinearFilter; return map;
+}
+
 export interface BroadcastOverlay {
   group: Group;
-  update: (time: number, sample: BroadcastSample, timeline: BroadcastTimeline, visible: boolean, caption?: string) => void;
+  /** `lead` is the length of the introduction before time zero. */
+  update: (time: number, sample: BroadcastSample, timeline: BroadcastTimeline, visible: boolean, caption?: string, lead?: number) => void;
   resize: (aspect: number, fov: number) => void;
   setLanguage: (lang: Lang) => void;
   dispose: () => void;
@@ -27,7 +42,9 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
     depthWrite: false, toneMapped: false });
   const panel = new Mesh(geometry, material); panel.name = 'broadcast-panel';
   panel.position.z = -2; panel.renderOrder = 9_000; panel.frustumCulled = false;
-  const group = new Group(); group.name = 'broadcast-overlay'; group.add(panel);
+  const logoMaterial = new MeshBasicMaterial({ map: logoTexture(), transparent: true, depthTest: false, depthWrite: false, toneMapped: false });
+  const logo = new Mesh(geometry, logoMaterial); logo.name = 'corner-logo'; logo.renderOrder = 9_000; logo.frustumCulled = false;
+  const group = new Group(); group.name = 'broadcast-overlay'; group.add(panel, logo);
   let lang: Lang = 'es', lastTick = -1, lastMode = '';
   const traits = new Map(spec.marbles.map(m => [m.id, rivalFor(spec.seed, m.id)]));
   const label = (key: 'broadcast.start' | 'broadcast.race' | 'broadcast.winner'): string => STRINGS[lang][key];
@@ -73,9 +90,12 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
   };
   return {
     group,
-    update(time, sample, timeline, visible, caption) {
-      group.visible = visible && time < timeline.summary.endTime;
-      if (!group.visible) return;
+    update(time, sample, timeline, visible, caption, lead = 0) {
+      // After the introduction's title, if there is one: both want the top of the picture.
+      const age = time + Math.min(lead, .8); logoMaterial.opacity = .92 * Math.max(0, Math.min(1, age / .4, (LOGO_SECONDS - age) / .6)); logo.visible = logoMaterial.opacity > 0;
+      panel.visible = time >= 0 && time < timeline.summary.endTime;
+      group.visible = visible && (panel.visible || logo.visible);
+      if (!group.visible || !panel.visible) return;
       const tick = Math.floor(time * 10), mode = (time < COUNTDOWN ? 'start'
         : time >= timeline.firstFinishTime ? 'winner' : 'race') + (caption ?? '');
       if (tick !== lastTick || mode !== lastMode) { draw(time, sample, timeline, caption); lastTick = tick; lastMode = mode; }
@@ -86,8 +106,13 @@ export function buildBroadcastOverlay(spec: Pick<RaceSpec, 'seed' | 'marbles'>):
       panel.scale.set(panelWidth, panelHeight, 1);
       panel.position.set(-width * .5 + panelWidth * .5 + width * .05,
         height * .5 - panelHeight * .5 - height * .05, -2);
+      // Wide screens have a free corner opposite the panel; on tall ones the panel fills the top, so it goes under it.
+      const logoWidth = aspect < 1 ? width * .46 : Math.min(.72, width * .24), logoHeight = logoWidth * LOGO[1] / LOGO[0];
+      logo.scale.set(logoWidth, logoHeight, 1);
+      logo.position.set(width * .5 - logoWidth * .5 - width * (aspect < 1 ? .05 : .03), aspect < 1
+        ? height * .45 - panelHeight - logoHeight * .85 : height * .5 - logoHeight * .5 - height * .05, -2);
     },
     setLanguage(next) { lang = next; lastTick = -1; },
-    dispose() { geometry.dispose(); material.dispose(); texture.dispose(); },
+    dispose() { geometry.dispose(); material.dispose(); texture.dispose(); logoMaterial.map!.dispose(); logoMaterial.dispose(); },
   };
 }

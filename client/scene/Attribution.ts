@@ -12,6 +12,7 @@ import {
   Group,
   InstancedMesh,
   LinearFilter,
+  LinearMipmapLinearFilter,
   Matrix4,
   Mesh,
   MeshBasicMaterial,
@@ -88,10 +89,12 @@ function makeCanvas(
   return [canvas, context];
 }
 
-function finishTexture(canvas: HTMLCanvasElement, anisotropy: number): CanvasTexture {
+/** `distant` keeps smaller copies of the picture, so it stays clean when it is far away or seen from the side. */
+function finishTexture(canvas: HTMLCanvasElement, anisotropy: number, distant = false): CanvasTexture {
   const texture = new CanvasTexture(canvas);
   texture.colorSpace = SRGBColorSpace;
-  texture.minFilter = LinearFilter;
+  texture.generateMipmaps = distant;
+  texture.minFilter = distant ? LinearMipmapLinearFilter : LinearFilter;
   texture.magFilter = LinearFilter;
   texture.anisotropy = Math.max(1, anisotropy);
   texture.needsUpdate = true;
@@ -99,7 +102,9 @@ function finishTexture(canvas: HTMLCanvasElement, anisotropy: number): CanvasTex
 }
 
 function buildBillboardTexture(config: BillboardConfig, anisotropy: number): CanvasTexture {
-  const [canvas, context] = makeCanvas(1024, 512);
+  // Drawn at twice the size the layout below thinks in: a sign passes close to the lens.
+  const [canvas, context] = makeCanvas(2048, 1024);
+  context.scale(2, 2);
   context.clearRect(0, 0, 1024, 512);
 
   roundedRect(context, 18, 18, 988, 476, 48);
@@ -140,7 +145,7 @@ function buildBillboardTexture(config: BillboardConfig, anisotropy: number): Can
     context.fillText(lines[1], 512, 322);
   }
 
-  return finishTexture(canvas, anisotropy);
+  return finishTexture(canvas, anisotropy, true);
 }
 
 function buildEndCardTexture(anisotropy: number): CanvasTexture {
@@ -231,7 +236,7 @@ export function buildAttribution(
   billboards.name = 'video-attribution-billboards';
   const billboardResources: Array<{ dispose(): void }> = [];
   if (billboard && layout.billboards.length > 0) {
-    const billboardTexture = buildBillboardTexture(billboard, Math.min(8, maxAnisotropy));
+    const billboardTexture = buildBillboardTexture(billboard, Math.min(16, maxAnisotropy));
     const faceGeometry = new PlaneGeometry(1, 1);
     const faceMaterial = new MeshBasicMaterial({
       map: billboardTexture,

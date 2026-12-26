@@ -13,12 +13,15 @@ import {
 import type { StringKey, Translate } from '../i18n.ts';
 import { Icon } from './Icons.tsx';
 import { Panel } from './Panel.tsx';
+import { Switch } from './Switch.tsx';
 
 export interface RaceSetupSelection {
   palette?: PaletteName;
   archetype?: PublicArchetypeName;
   music: MusicChoice;
   billboard: BillboardConfig | null;
+  /** Show the marbles before the race. */
+  intro: boolean;
 }
 
 export type MusicChoice = MusicGenre | 'random';
@@ -42,11 +45,13 @@ const WORLDS: readonly { id: PaletteName; name: StringKey }[] = [
  */
 export function RaceSetupPanel({
   currentGenre,
+  currentIntro,
   onStart,
   onClose,
   t,
 }: {
   currentGenre: MusicGenre;
+  currentIntro: boolean;
   onStart: (selection: RaceSetupSelection) => void;
   onClose: () => void;
   t: Translate;
@@ -55,6 +60,7 @@ export function RaceSetupPanel({
   const [archetype, setArchetype] = useState<PublicArchetypeName | ''>('');
   const [trackChosen, setTrackChosen] = useState(false);
   const [music, setMusic] = useState<MusicChoice>(currentGenre);
+  const [intro, setIntro] = useState(currentIntro);
   const [billboardEnabled, setBillboardEnabled] = useState(false);
   const [billboardText, setBillboardText] = useState<string>(DEFAULT_BILLBOARD.text);
   const [frameColor, setFrameColor] = useState<string>(DEFAULT_BILLBOARD.frameColor);
@@ -71,6 +77,7 @@ export function RaceSetupPanel({
       palette: palette || undefined,
       archetype: archetype || undefined,
       music,
+      intro,
       billboard: billboardEnabled
         ? normaliseBillboard({ text: billboardText, frameColor, boardColor, fontColor })
         : null,
@@ -146,6 +153,14 @@ export function RaceSetupPanel({
           </optgroup>
         </SetupSelect>
 
+        <section className="flex items-center justify-between gap-4 border border-(--color-rule) bg-black/15 px-3 py-3 sm:col-span-2">
+          <div>
+            <h3 className="u-label text-(--color-bone)">{t('setup.intro')}</h3>
+            <p className="mt-1 text-[12px] leading-snug text-(--color-dim)">{t('setup.intro.note')}</p>
+          </div>
+          <Switch on={intro} label={t('setup.intro.toggle')} onChange={setIntro} />
+        </section>
+
         <section className="border border-(--color-rule) bg-black/15 px-3 py-3 sm:col-span-2">
           <div className="flex items-center justify-between gap-4">
             <div>
@@ -154,25 +169,7 @@ export function RaceSetupPanel({
                 {t('setup.billboard.note')}
               </p>
             </div>
-            <button
-              type="button"
-              role="switch"
-              aria-checked={billboardEnabled}
-              aria-label={t('setup.billboard.toggle')}
-              onClick={() => setBillboardEnabled((enabled) => !enabled)}
-              className={`relative h-7 w-12 shrink-0 rounded-full border transition-colors before:absolute before:-inset-2.5 before:content-[''] ${
-                billboardEnabled
-                  ? 'border-(--leader) bg-(--leader)'
-                  : 'border-(--color-rule) bg-(--color-ink)'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`absolute top-1 left-0 h-[18px] w-[18px] rounded-full bg-(--color-bone) transition-transform ${
-                  billboardEnabled ? 'translate-x-[24px]' : 'translate-x-1'
-                }`}
-              />
-            </button>
+            <Switch on={billboardEnabled} label={t('setup.billboard.toggle')} onChange={setBillboardEnabled} />
           </div>
 
           {billboardEnabled && (

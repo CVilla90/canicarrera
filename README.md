@@ -142,10 +142,11 @@ with the same complete presentation rather than merely reusing its physics
 seed. Optional custom billboard text and colors travel in the link as visual
 presentation data; they never enter the race spec or change the result.
 
-Links include the generator version. New unseeded races use g6; seeded links
-without a version retain g3 reconstruction, and explicit g4 links keep their
-original races. Branches use v2/g5. Historic orbital palette IDs remain valid
-for replay; new creation presents a single Space world.
+Links include the generator version. New races use g8, where marbles overtake,
+and new split races use g9; both end on a podium. Seeded links without a version
+retain g3 reconstruction, and explicit older links (g3 to g7) keep their original
+races and their shorter ending. Historic orbital palette IDs remain valid for
+replay; new creation presents a single Space world.
 
 When Auto Next Race is enabled, New Race remains a one-click curated random
 race. When it is disabled, New Race opens a compact setup panel for world,

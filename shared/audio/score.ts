@@ -34,6 +34,7 @@
  */
 import type { WildCall } from './wildScore.ts';
 import { COUNTDOWN, type SimEvent, type SimSummary, type TensionSample } from '../sim.ts';
+import { hasPodium, INTRO, PODIUM } from '../ceremony.ts';
 import { COSMETIC, stream, type Rng } from '../rng.ts';
 import { clamp } from '../vec3.ts';
 import type { RaceSpec } from '../spec.ts';
@@ -286,6 +287,8 @@ export interface ScoreOptions {
   seed?: string;
   /** Explicit user choice. Defaults to drum and bass for saved-setting compatibility. */
   genre?: MusicGenre;
+  /** Seconds of introduction before the countdown. The race's own music is the same with or without it. */
+  lead?: number;
 }
 
 /**
@@ -296,7 +299,7 @@ export interface ScoreOptions {
  * impacts and arranges to a flat race instead of the real one.
  */
 export function buildScore(
-  spec: Pick<RaceSpec, 'seed' | 'marbles'>,
+  spec: Pick<RaceSpec, 'seed' | 'marbles'> & { version?: number },
   summary: Pick<SimSummary, 'endTime' | 'videoDuration' | 'events' | 'tension'>,
   options: ScoreOptions = {},
 ): Score {
@@ -305,16 +308,99 @@ export function buildScore(
   const grid = musicGrid(genre);
   const rng = stream(seed, `${COSMETIC.music}:${genre}`);
   const duration = summary.videoDuration;
-  const dropAt = COUNTDOWN;
+  const lead = options.lead ?? 0;
+  const podium = hasPodium(spec.version ?? 1);
 
   const tension = tensionLookup(summary.tension, summary.endTime);
-  const energies = planEnergy(summary.endTime, duration, tension, rng, grid);
+  const energies = planEnergy(summary.endTime, duration, tension, rng, grid, podium);
 
-  const music = arrange(genre, energies, rng, summary.endTime, grid);
+  // Nothing after the flag but the tail of what is already ringing; with a
+  // podium, the band plays on and stops together on the first bar of the brand card.
+  const barLine = (t: number): number => grid.barZero + Math.ceil((t - grid.barZero) / grid.bar) * grid.bar;
+  const until = podium ? barLine(summary.endTime + PODIUM.card) : summary.endTime + 2.2;
+  const music = arrange(genre, energies, rng, until, grid);
   const sfx = soundEffects(spec, summary.events, duration);
-  const crowd = crowdBed(summary.tension, summary.events, duration);
+  const crowd = crowdBed(summary.tension, summary.events, duration, podium ? summary.endTime : null);
 
-  return { seed, genre, duration, bpm: grid.bpm, dropAt, music, sfx, crowd };
+  if (podium || lead > 0) {
+    const tonic = tonicOf(music, grid), scale = genre === 'kids' || genre === 'latin' ? MAJOR : MINOR, voice = SOLO[genre];
+    if (podium) {
+      for (const step of [0, scale[1], scale[2], 12]) push(music, { t: until, voice, note: tonic + step, gain: 0.3, dur: Math.min(1.4, duration - until - 0.05) });
+      push(music, { t: until, voice: 'impact', note: tonic - 36, gain: 0.55, dur: Math.min(1.2, duration - until - 0.05) });
+      sfx.push(...podiumEffects(summary.endTime + PODIUM.start, spec.marbles.length));
+    }
+    if (lead > 0) {
+      music.push(...introMusic(music, grid, lead, tonic, scale, genre, spec.marbles.length));
+      sfx.push(...introEffects(lead, spec.marbles.length));
+      // Everything was written in race time, where the introduction is negative.
+      for (const event of [...music, ...sfx, ...crowd]) event.t += lead;
+    }
+    music.sort((a, b) => a.t - b.t);
+    sfx.sort(inOrder);
+  }
+
+  return { seed, genre, duration: duration + lead, bpm: grid.bpm, dropAt: COUNTDOWN + lead, music, sfx, crowd };
+}
+
+// ---------------------------------------------------------------- before and after
+
+/** Who plays alone: one note per marble in the introduction, the last chord after the podium. */
+const SOLO: Record<MusicGenre, Voice> = { dnb: 'pluck', kids: 'bell', rock: 'guitar', arcade: 'chip', electronic: 'synthLead', orchestral: 'bell', latin: 'marimba' };
+/** Who keeps time underneath until the race begins. */
+const PULSE: Record<MusicGenre, Voice> = { dnb: 'sub', kids: 'pluck', rock: 'bassGuitar', arcade: 'sub', electronic: 'sub', orchestral: 'strings', latin: 'bassGuitar' };
+/** Five-note scales: whatever order the notes come in, they fit the song. */
+const MAJOR = [0, 4, 7, 9, 12], MINOR = [0, 3, 7, 10, 12];
+
+/** The song's home note, near middle C. Drum and bass announces it with its riser; the rest open their main section on it. */
+function tonicOf(music: readonly MusicNote[], grid: MusicGrid): number {
+  const drop = grid.barZero + grid.introBars * grid.bar;
+  const opening = music.filter((n) => n.note > 0 && Math.abs(n.t - drop) < 1e-6).map((n) => n.note);
+  const home = music.find((n) => n.voice === 'riser')?.note ?? (opening.length ? Math.min(...opening) : 48);
+  return 60 + (((home % 12) + 12) % 12);
+}
+
+/** The song's own opening bars, looped back to the first frame, and one rising note as each marble arrives and hops. */
+function introMusic(music: readonly MusicNote[], grid: MusicGrid, lead: number, tonic: number, scale: readonly number[], genre: MusicGenre, marbles: number): MusicNote[] {
+  const voice = SOLO[genre];
+  const span = grid.introBars * grid.bar, notes: MusicNote[] = [];
+  const loop = music.filter((n) => n.t < grid.barZero + span - 1e-6 && n.voice !== 'riser' && n.voice !== 'snare');
+  for (let back = span; back < lead + COUNTDOWN; back += span) for (const n of loop) if (n.t - back >= -lead) notes.push({ ...n, t: n.t - back });
+  const snap = (t: number): number => grid.barZero + Math.round((t - grid.barZero) / grid.step) * grid.step;
+  const solo = (age: number, i: number, gain: number): void => {
+    notes.push({ t: Math.max(snap(-lead), snap(age - lead)) , voice, note: tonic + scale[i % scale.length] + (i >= scale.length ? 12 : 0), gain, dur: grid.step * 2.5 });
+  };
+  for (let i = 0; i < marbles; i++) {
+    solo(INTRO.arrive + i * INTRO.arriveEach + INTRO.arriveTime * 0.6, i, 0.45);
+    solo(INTRO.hop + i * INTRO.hopEach, i, 0.7);
+  }
+  // Two beats, a rest, and again: enough to nod along, little enough for the start to feel like one.
+  for (let beat = Math.ceil((-lead - grid.barZero) / grid.beat); grid.barZero + beat * grid.beat < 0; beat++) if (((beat % 4) + 4) % 4 !== 3) {
+    notes.push({ t: grid.barZero + beat * grid.beat, voice: PULSE[genre], note: tonic - 24, gain: 0.6, dur: grid.beat * 0.8 });
+    if (beat % 2 === 0) notes.push({ t: grid.barZero + beat * grid.beat, voice, note: tonic - 12 + scale[1 + (((beat / 2) % 2) + 2) % 2], gain: 0.3, dur: grid.beat * 0.9 });
+  }
+  return notes.filter((n) => n.t >= -lead);
+}
+
+const seatOf = (i: number, count: number): number => ((i / Math.max(1, count - 1)) * 2 - 1) * 0.55;
+
+/** Marbles popping into view, then flying off to the grid. */
+function introEffects(lead: number, marbles: number): SfxHit[] {
+  const hits: SfxHit[] = [];
+  for (let i = 0; i < marbles; i++) hits.push({ t: INTRO.arrive + i * INTRO.arriveEach + INTRO.arriveTime * 0.6 - lead, kind: 'clack', gain: 0.3, pan: seatOf(i, marbles) });
+  for (const i of [0, 3, 6]) hits.push({ t: INTRO.leave + i * INTRO.leaveEach - lead, kind: 'whoosh', gain: 0.4, pan: seatOf(i, 7) });
+  return hits;
+}
+
+/** Third, second and first landing on their steps, each one louder than the last. */
+function podiumEffects(start: number, marbles: number): SfxHit[] {
+  const hits: SfxHit[] = [], sides = [0, -0.4, 0.4];
+  PODIUM.landings.slice(0, marbles).forEach((landing, place) => {
+    const t = start + landing, pan = sides[place];
+    hits.push({ t: t - 0.4, kind: 'whoosh', gain: 0.35, pan }, { t, kind: 'clack', gain: 0.6, pan }, { t: t + 0.04, kind: 'clap', gain: [0.9, 0.45, 0.35][place], pan: pan / 2 });
+    if (place === 0) hits.push({ t, kind: 'chime', gain: 0.8, pan: 0 }, { t: t + 0.05, kind: 'cheer', gain: 0.9, pan: 0 },
+      { t: t + PODIUM.crown, kind: 'horn', gain: 0.45, pan: 0 }, { t: t + PODIUM.crown + 0.35, kind: 'clap', gain: 0.7, pan: 0.3 });
+  });
+  return hits;
 }
 
 // ---------------------------------------------------------------- arrangement
@@ -356,6 +442,7 @@ function planEnergy(
   tension: (t: number) => number,
   rng: Rng,
   grid: MusicGrid,
+  podium: boolean,
 ): Energy[] {
   const bars = Math.max(grid.introBars + 1, Math.ceil((duration - grid.barZero) / grid.bar));
   const finishBar = (endTime - grid.barZero) / grid.bar;
@@ -367,6 +454,13 @@ function planEnergy(
   for (let bar = 0; bar < bars; bar++) {
     if (bar < grid.introBars) {
       energies.push(0);
+      continue;
+    }
+    if (bar >= finishBar && podium) {
+      // A breath at the line, a build while third and second go up, and the
+      // chorus from the winner's landing to the brand card.
+      const since = grid.barZero + (bar + 0.5) * grid.bar - endTime;
+      energies.push(since < PODIUM.start ? 1 : since < PODIUM.start + PODIUM.landings[0] ? 2 : 3);
       continue;
     }
     if (bar >= finishBar) {
@@ -399,24 +493,24 @@ function arrange(
   genre: MusicGenre,
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   switch (genre) {
     case 'kids':
-      return arrangeKids(energies, rng, endTime, grid);
+      return arrangeKids(energies, rng, until, grid);
     case 'rock':
-      return arrangeRock(energies, rng, endTime, grid);
+      return arrangeRock(energies, rng, until, grid);
     case 'arcade':
-      return arrangeArcade(energies, rng, endTime, grid);
+      return arrangeArcade(energies, rng, until, grid);
     case 'electronic':
-      return arrangeElectronic(energies, rng, endTime, grid);
+      return arrangeElectronic(energies, rng, until, grid);
     case 'orchestral':
-      return arrangeOrchestral(energies, rng, endTime, grid);
+      return arrangeOrchestral(energies, rng, until, grid);
     case 'latin':
-      return arrangeLatin(energies, rng, endTime, grid);
+      return arrangeLatin(energies, rng, until, grid);
     case 'dnb':
-      return arrangeDnb(energies, rng, endTime, grid);
+      return arrangeDnb(energies, rng, until, grid);
   }
 }
 
@@ -424,7 +518,7 @@ function arrange(
 function arrangeDnb(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -534,8 +628,7 @@ function arrangeDnb(
     }
   }
 
-  // Nothing after the flag but the tail of what is already ringing.
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const KIDS_ROOTS = [60, 62, 65, 67];
@@ -546,7 +639,7 @@ const KIDS_SCALE = [0, 2, 4, 7, 9];
 function arrangeKids(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -618,7 +711,7 @@ function arrangeKids(
     }
   }
 
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const ROCK_ROOTS = [40, 41, 43, 45];
@@ -628,7 +721,7 @@ const ROCK_PROGRESSION = [0, 3, 8, 10];
 function arrangeRock(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -698,7 +791,7 @@ function arrangeRock(
     }
   }
 
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const ARCADE_ROOTS = [48, 50, 53, 55];
@@ -708,7 +801,7 @@ const ARCADE_SCALE = [0, 3, 5, 7, 10, 12];
 function arrangeArcade(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -741,7 +834,7 @@ function arrangeArcade(
       });
     }
   }
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const ELECTRONIC_ROOTS = [38, 41, 43, 45];
@@ -750,7 +843,7 @@ const ELECTRONIC_ROOTS = [38, 41, 43, 45];
 function arrangeElectronic(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -776,7 +869,7 @@ function arrangeElectronic(
       push(notes, { t: start, voice: 'strings', note: root + 12, gain: 0.1, dur: grid.bar * 0.85 });
     }
   }
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const ORCHESTRAL_ROOTS = [41, 43, 45, 48];
@@ -786,7 +879,7 @@ const ORCHESTRAL_PROGRESSION = [0, 5, 8, 7];
 function arrangeOrchestral(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -809,7 +902,7 @@ function arrangeOrchestral(
       push(notes, { t: at(12), voice: 'brass', note: root + chord + 19, gain: 0.18, dur: grid.step * 3 });
     }
   }
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 const LATIN_ROOTS = [48, 50, 53, 55];
@@ -819,7 +912,7 @@ const LATIN_PROGRESSION = [0, 5, 7, 5];
 function arrangeLatin(
   energies: Energy[],
   rng: Rng,
-  endTime: number,
+  until: number,
   grid: MusicGrid,
 ): MusicNote[] {
   const notes: MusicNote[] = [];
@@ -847,7 +940,7 @@ function arrangeLatin(
       });
     }
   }
-  return notes.filter((note) => note.t < endTime + 2.2);
+  return notes.filter((note) => note.t < until - 1e-6);
 }
 
 // ---------------------------------------------------------------- effects
@@ -913,9 +1006,10 @@ function soundEffects(spec: Pick<RaceSpec, 'marbles'>, events: SimEvent[], durat
 
   // Total order, so two effects at the same instant always schedule the same
   // way — the same rule the sim's sorts follow, for the same reason.
-  hits.sort((a, b) => a.t - b.t || a.kind.localeCompare(b.kind) || a.pan - b.pan);
+  hits.sort(inOrder);
   return hits;
 }
+const inOrder = (a: SfxHit, b: SfxHit): number => a.t - b.t || a.kind.localeCompare(b.kind) || a.pan - b.pan;
 
 /**
  * Finite crowd swells with real silence between them.
@@ -925,7 +1019,7 @@ function soundEffects(spec: Pick<RaceSpec, 'marbles'>, events: SimEvent[], durat
  * only for lights-out, sufficiently tense battles, and the finish; every source
  * has a bounded envelope and stops before the next one begins.
  */
-function crowdBed(tension: TensionSample[], events: SimEvent[], duration: number): CrowdSwell[] {
+function crowdBed(tension: TensionSample[], events: SimEvent[], duration: number, podiumAfter: number | null): CrowdSwell[] {
   const swells: CrowdSwell[] = [];
   const minimumRest = 0.8;
   let availableAt = 0;
@@ -961,6 +1055,8 @@ function crowdBed(tension: TensionSample[], events: SimEvent[], duration: number
       ? 0
       : swells[swells.length - 1].t + swells[swells.length - 1].dur + minimumRest;
     add(finish.t, 2.7, 1);
+    // The winner's landing, and a last round of applause under it.
+    if (podiumAfter !== null) { const landing = podiumAfter + PODIUM.start + PODIUM.landings[0]; add(landing, 2.7, 0.9); add(landing + 3.6, 2.2, 0.5); }
   }
 
   return swells;

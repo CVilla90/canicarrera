@@ -7,8 +7,9 @@ import {
 import type { Track } from '@shared/track.ts';
 import type { Palette } from '@shared/palette.ts';
 import { ROAD_HALF_WIDTH, ROAD_THICKNESS, roadPoint, roadRibbonData } from './TrackPresentation.ts';
-import type { RaceSpec } from '@shared/spec.ts';
-import { COUNTDOWN } from '@shared/sim.ts';
+import { PHYSICS, type RaceSpec } from '@shared/spec.ts';
+import { COUNTDOWN, createRaceSim } from '@shared/sim.ts';
+import { CrowdGaze } from './WatchingCrowd.ts';
 import { stream } from '@shared/rng.ts';
 import { GrandPrixKit, GP_COLORS as C, padMatrix, trackMatrix } from './GrandPrixKit.ts';
 import { grandPrixGroundHeight, GP_SUPPORT, type GrandPrixLayout, type GPSample, type GPPad } from './GrandPrixLayout.ts';
@@ -221,7 +222,9 @@ function buildGarage(kit:GrandPrixKit,pad:GPPad,index:number):void {
 }
 
 function buildStand(kit:GrandPrixKit,pad:GPPad,seed:string):void {
-  const m=padMatrix(pad),side=pad.side,rng=stream(seed,`cosmetic:gp-crowd:${pad.id}`);
+  const m=padMatrix(pad),side=pad.side,rng=stream(seed,`cosmetic:gp-crowd:${pad.id}`),mood=stream(seed,`cosmetic:gp-crowd-mood:${pad.id}`);
+  // Seats face the track.
+  const facing=Math.atan2(-side*pad.right.x,-side*pad.right.z);
   kit.box(m,0,-pad.foundation/2,0,pad.width,pad.foundation,pad.length,C.concrete);
   const tiers=pad.kind==='finish'?3:4;
   for(let row=0;row<tiers;row++) {
@@ -236,8 +239,11 @@ function buildStand(kit:GrandPrixKit,pad:GPPad,seed:string):void {
       const z=-pad.length/2+.45+seat*.56;
       if(Math.abs(z)<.4||rng.chance(.18))continue;
       const shirt=rng.pick([C.white,C.red,C.teal,0xe0bc6c,0x5576b3,0x444d58]);
-      kit.box(m,x,y+.31,z,.28,.33,.29,shirt,true);
-      kit.sphere(m,x,y+.57,z,.12,rng.pick([0xe3b38c,0xa66c48,0x805039]));
+      const skin=rng.pick([0xe3b38c,0xa66c48,0x805039]),watcher={foot:new Vector3(x,y,z).applyMatrix4(m),facing,phase:mood.range(0,6.28)};
+      kit.part(watcher,'body',()=>kit.box(m,x,y+.31,z,.28,.33,.29,shirt,true));
+      kit.part(watcher,'head',()=>kit.sphere(m,x,y+.57,z,.12,skin));
+      // Arms stay hidden in the body until there is something to cheer.
+      if(mood.chance(.6))kit.part(watcher,'arm',()=>{for(const hand of [-1,1])kit.box(m,x,y+.33,z+hand*.12,.07,.26,.07,skin);});
     }
   }
   const roofY=pad.kind==='finish'?2.65:3.1;
@@ -280,7 +286,7 @@ function buildGantry(kit:GrandPrixKit,track:Track,s:number,finish:boolean):{grou
 
 /** Earthworks and motorsport landmarks own a bounded, independently disposed kit. */
 export function buildGrandPrixVenue(track:Track,spec:RaceSpec,layout:GrandPrixLayout) {
-  const kit=new GrandPrixKit();kit.group.name='grand-prix-venue';
+  const gaze=new CrowdGaze(),kit=new GrandPrixKit(gaze);kit.group.name='grand-prix-venue';
   buildGround(kit,layout);
   let garage=0;
   for(const pad of layout.pads) {
@@ -324,11 +330,10 @@ export function buildGrandPrixVenue(track:Track,spec:RaceSpec,layout:GrandPrixLa
       kit.box(base,layout.pitSide*2.65,.008,0,.65,.012,.045,C.white);
     }
   }
-  // Grid brackets follow the exact v1 initial centre/lateral position for each ID.
-  for(const marble of spec.marbles) {
-    const s=3-Math.floor(marble.slot/2)*.95;
-    const theta=marble.lane*.55+Math.sin(marble.swayPhase)*marble.swayAmp;
-    const x=theta*(track.tubeRadius-.34-.05),base=trackMatrix(track,s);
+  // Grid brackets follow the exact place where this race's own simulator puts each marble.
+  const grid=createRaceSim(spec,track);
+  for(const marble of grid.marbles) {
+    const x=grid.theta(marble.id)*(track.tubeRadius-PHYSICS.marbleRadius-.05),base=trackMatrix(track,marble.s);
     for(const side of [-1,1])kit.box(base,x+side*.37,.01,.15,.033,.012,.39,C.white);
     kit.box(base,x,.01,.34,.76,.012,.032,C.white);
   }
@@ -372,12 +377,12 @@ export function buildGrandPrixVenue(track:Track,spec:RaceSpec,layout:GrandPrixLa
     axis.setPosition((top.x+deck.x)/2,top.y-GP_SUPPORT.beamHeight/2,(top.z+deck.z)/2);
     kit.box(axis,0,0,0,length,GP_SUPPORT.beamHeight,GP_SUPPORT.beamWidth,C.concrete);
   }
-  const cast=buildGrandPrixCharacters(layout,spec.seed);
+  const cast=buildGrandPrixCharacters(layout,spec.seed,gaze);
   kit.group.add(cast.group);
   const group=kit.finish();
-  return {group,layout,update:(time:number,leaderS:number,hasFinish:boolean)=>{
+  return {group,layout,update:(time:number,leaderS:number,hasFinish:boolean,pack:Vector3,party=0)=>{
     const lit=time<COUNTDOWN?Math.min(5,Math.floor(time/(COUNTDOWN/6))):0;
     start.lamps.forEach((lamp,i)=>{const m=lamp.material as MeshStandardMaterial;m.color.set(i<lit?0xff322d:0x241b1b);m.emissiveIntensity=i<lit?1.2:0;});
-    cast.update(time,leaderS,hasFinish);
-  },dispose:()=>{cast.dispose();kit.dispose();}};
+    cast.update(time,leaderS,hasFinish);gaze.update(time,pack,party);
+  },dispose:()=>{cast.dispose();kit.dispose();gaze.dispose();}};
 }

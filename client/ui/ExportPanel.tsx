@@ -40,6 +40,8 @@ export function ExportPanel({
   audio,
   audioAvailable,
   onToggleAudio,
+  intro,
+  onToggleIntro,
   onSelectQuality,
   onSelectPreset,
   onSelectBudget,
@@ -67,6 +69,9 @@ export function ExportPanel({
   /** False when this browser has no `AudioEncoder` and the file will be silent. */
   audioAvailable: boolean;
   onToggleAudio: (value: boolean) => void;
+  /** Whether the file opens with "pick your marble". */
+  intro: boolean;
+  onToggleIntro: (value: boolean) => void;
   onSelectQuality: (id: string) => void;
   onSelectPreset: (id: PresetId) => void;
   onSelectBudget: (id: string) => void;
@@ -180,6 +185,15 @@ export function ExportPanel({
               {t('export.audioUnsupported')}
             </p>
           )}
+          <label className="flex min-h-11 items-center gap-2.5">
+            <input
+              type="checkbox"
+              checked={intro}
+              onChange={(event) => onToggleIntro(event.target.checked)}
+              className="h-5 w-5 shrink-0 accent-(--leader)"
+            />
+            <span className="text-[13px] leading-snug">{t('export.intro')}</span>
+          </label>
 
           <button
             type="button"

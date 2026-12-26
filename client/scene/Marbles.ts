@@ -84,6 +84,7 @@ export class MarbleSet {
   private maps:MarbleMaps[]=[];
   private preset:RenderPreset;
   private shadow:Mesh|null=null;
+  private grounded=true;
   private readonly shadowGeometry=new BufferGeometry();
   private readonly shadowMap=softShadow();
   private readonly shadowMaterial=new MeshBasicMaterial({map:this.shadowMap,transparent:true,depthWrite:false,toneMapped:false,
@@ -109,8 +110,10 @@ export class MarbleSet {
     }
     this.syncShadow();
   }
+  /** Off the track, on a podium or in the introduction, there is no road to darken. */
+  setGrounded(grounded:boolean):void {if(grounded===this.grounded)return;this.grounded=grounded;this.syncShadow();}
   /** Roads always show it. In a bowl it steps aside once High computes the real thing. */
-  private syncShadow():void {if(this.shadow)this.shadow.visible=this.style==='road'||!this.preset.screenEffects;}
+  private syncShadow():void {if(this.shadow)this.shadow.visible=this.grounded&&(this.style==='road'||!this.preset.screenEffects);}
   private makeGeometry(p:RenderPreset):SphereGeometry {
     const [w,h]=p.id==='ligero'?[24,16]:p.id==='estandar'?[40,24]:[64,40];
     return new SphereGeometry(PHYSICS.marbleRadius,w,h);
@@ -153,7 +156,7 @@ export class MarbleSet {
     positions.needsUpdate=true;uvs.needsUpdate=true;
   }
   updateGraphContacts(marbles: readonly { edgeId: string; localS: number; lateral: number }[], graph: TrackGraph): void {
-    if (!this.shadow) return;
+    if (!this.shadow?.visible) return;
     const positions = this.shadowGeometry.getAttribute('position') as BufferAttribute, uvs = this.shadowGeometry.getAttribute('uv') as BufferAttribute;
     marbles.forEach((marble, row) => {
       const edge = graph.edges.get(marble.edgeId)!, road = graphRoadSurface(graph, marble.edgeId), f = edge.table.frameAt(marble.localS);

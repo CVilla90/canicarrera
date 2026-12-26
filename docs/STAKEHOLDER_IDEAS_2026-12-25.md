@@ -8,6 +8,11 @@ building except the items marked "approved", which were already under way.
 
 Every status below was checked against the code on this date.
 
+**Update, same day.** The user approved and these are now built: A13 and A11 (real overtaking),
+A14 (finish line and podium), B17 (optional "Pick your marble"), A6 (corner logo), B4 (sharp sign),
+B5 (floating platforms), B7 and B8 (spectators follow the marbles and celebrate). The tables below
+describe the state before that. The rest is still not approved.
+
 ## The one that matters most: the race is decided at the grid
 
 A13 says marbles that start at the back always lose. That is true, and measured:

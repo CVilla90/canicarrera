@@ -7,6 +7,9 @@ import { PALETTES } from '@shared/palette.ts';
 import { Vec3, clamp } from '@shared/vec3.ts';
 import { ChaseCamera } from './ChaseCamera.ts';
 import { CHASE_FOV, insertCamera, roadTimeline, shotAt, type CameraPlan } from './CameraDirector.ts';
+import { hasPodium, INTRO, outroSeconds, PODIUM } from '@shared/ceremony.ts';
+import { poseIntro, posePodium, type Stage } from './Ceremony.ts';
+import type { PodiumSite } from './Podium.ts';
 import { marblePresentationPosition, roadContactPosition, ROAD_CONTACT_GAP } from './TrackPresentation.ts';
 
 export const PRESENTATION_VERSION = 1;
@@ -15,7 +18,8 @@ const MARBLE_STRIDE = 9; // position xyz, orientation xyzw, arc length, lateral 
 const CAMERA_STRIDE = 7;
 
 export function presentationSample(count: number) {
-  return { time: 0, shotId: 'chase', subjectIds: [] as number[], fov: CHASE_FOV,
+  return { time: 0, stage: 'race' as Stage, /** Seconds since the current stage began; 0 while racing. */ stageAge: 0,
+    shotId: 'chase', subjectIds: [] as number[], fov: CHASE_FOV,
     camera: { position: new Vector3(), quaternion: new Quaternion() },
     marbles: Array.from({ length: count }, () => ({ position: new Vector3(), quaternion: new Quaternion(), s: 0, lateral: 0 })),
     standings: new Uint8Array(count) };
@@ -24,6 +28,13 @@ export type PresentationSample = ReturnType<typeof presentationSample>;
 
 export class PresentationTimeline {
   plan: CameraPlan | null = null;
+  /** Set by the scene once it knows where a stage fits. Without it the video stays at the finish line. */
+  podium: PodiumSite | null = null;
+  /** Seconds of introduction before the countdown, at negative times. */
+  lead = 0;
+  /** When the picture cuts to the podium. */
+  readonly podiumAt: number;
+  private readonly places: number[];
   readonly summary: SimSummary;
   readonly byteLength: number;
   readonly ticks: number;
@@ -77,7 +88,9 @@ export class PresentationTimeline {
     }
     if (tick === PRESENTATION_MAX_TICKS) throw Error('Presentation exceeded bounded race duration');
     this.ticks = tick + 1;
-    this.summary = { metrics: sim.metrics(), endTime: sim.endTime, videoDuration: sim.endTime + OUTRO,
+    this.podiumAt = hasPodium(spec.version) ? sim.endTime + PODIUM.start : Infinity;
+    this.places = sim.marbles.map(marble => marble.place);
+    this.summary = { metrics: sim.metrics(), endTime: sim.endTime, videoDuration: sim.endTime + outroSeconds(spec.version),
       finishOrder: sim.finishOrder.map(({ id, name, place, finishTime }) => ({ id, name, place, finishTime })),
       events: sim.events, tension: sim.tension };
     this.firstFinishTime = sim.events.find(event => event.kind === 'finish')?.t ?? Infinity;
@@ -86,8 +99,9 @@ export class PresentationTimeline {
   /** No simulation mutation; arbitrary query order and shutter subframes are safe. */
   sample(time: number, aspect: number, out = presentationSample(this.spec.marbles.length)): PresentationSample {
     if (!Number.isFinite(time) || !Number.isFinite(aspect) || aspect <= 0) throw Error('Invalid presentation query');
-    out.time = clamp(time, 0, this.summary.videoDuration);
-    const at = out.time / PHYSICS.dt, a = Math.min(Math.floor(at), this.ticks - 1);
+    out.time = clamp(time, -this.lead, this.summary.videoDuration) + 0; // never minus zero
+    // The trace covers the grid and the finish; both are held still for as long as needed.
+    const at = Math.min(Math.max(0, out.time) / PHYSICS.dt, this.ticks - 1), a = Math.min(Math.floor(at), this.ticks - 1);
     const b = Math.min(a + 1, this.ticks - 1), mix = at - a, count = this.spec.marbles.length;
     const pose = (data: Float32Array, first: number, second: number, target: { position: Vector3; quaternion: Quaternion }) => {
       target.position.set(...[0, 1, 2].map(i => data[first + i] + (data[second + i] - data[first + i]) * mix) as [number, number, number]);
@@ -108,8 +122,13 @@ export class PresentationTimeline {
     const shot = this.plan ? shotAt(this.plan, out.time) : null;
     out.shotId = shot?.id ?? 'chase';
     out.subjectIds = shot?.subjectIds.length ? shot.subjectIds.slice() : [out.standings[0], out.standings[1]];
-    out.fov = CHASE_FOV;
-    if (shot && shot.kind !== 'chase') {
+    out.fov = CHASE_FOV; out.stage = 'race'; out.stageAge = 0;
+    if (out.time < 0) {
+      out.stage = out.shotId = 'intro'; out.stageAge = out.time + INTRO.seconds; poseIntro(out.stageAge, aspect, out);
+    } else if (this.podium && out.time >= this.podiumAt) {
+      out.stage = out.shotId = 'podium'; out.stageAge = out.time - this.podiumAt; out.subjectIds = this.summary.finishOrder.slice(0, 3).map(m => m.id);
+      posePodium(out.stageAge, aspect, this.podium, this.places, out);
+    } else if (shot && shot.kind !== 'chase') {
       insertCamera(shot, out, this.track, roadTimeline(this), aspect, this.insert);
       out.camera.position.copy(this.insert.position);
       out.camera.quaternion.copy(this.insert.quaternion);

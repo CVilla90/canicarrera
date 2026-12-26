@@ -1,7 +1,11 @@
 /** Internal v2 trace. No graph is cast to the legacy single-curve Track. */
 import { PerspectiveCamera, Quaternion, Vector3 } from 'three';
-import { GraphRaceSim, type GraphRaceSpec, type GraphSimEvent } from '@shared/graphSim.ts';
+import type { GraphRaceSpec, GraphSimEvent } from '@shared/graphSim.ts';
+import { createGraphSim } from '@shared/graphPackSim.ts';
 import { COUNTDOWN, OUTRO } from '@shared/sim.ts';
+import { hasPodium, INTRO, PODIUM } from '@shared/ceremony.ts';
+import { poseIntro, posePodium, type Stage } from './Ceremony.ts';
+import type { PodiumSite } from './Podium.ts';
 import { PHYSICS } from '@shared/spec.ts';
 import { graphProgress, type TrackGraph } from '@shared/trackGraph.ts';
 import { Vec3, clamp } from '@shared/vec3.ts';
@@ -16,7 +20,8 @@ import type { CameraPlan } from './CameraDirector.ts';
 export type GraphPresentationSummary = GraphRaceSummary;
 
 export function graphPresentationSample(spec: GraphRaceSpec) {
-  return { time: 0, shotId: 'chase' as 'chase' | 'split-overview', fov: 55,
+  return { time: 0, stage: 'race' as Stage, /** Seconds since the current stage began; 0 while racing. */ stageAge: 0,
+    shotId: 'chase' as 'chase' | 'split-overview' | 'intro' | 'podium', fov: 55,
     camera: { position: new Vector3(), quaternion: new Quaternion() },
     marbles: spec.marbles.slice().sort((a, b) => a.id - b.id).map(m => ({ id: m.id,
       edgeId: '', routeId: null as string | null, localS: 0, progress: 0, lateral: 0, speed: 0,
@@ -28,13 +33,20 @@ export class GraphPresentationTimeline {
   /** Export keyframes use the same half-open cuts as sample/shutterTimes. */
   get plan():CameraPlan {
     const base={subjectIds:[] as number[],anchorS:0,side:1 as const,scale:1,reason:'default' as const};
-    const shot=this.splitShot;
+    const shot=this.splitShot,end=this.podium?this.podiumAt:this.summary.videoDuration;
+    const podium=this.podium?[{...base,id:'podium',kind:'podium' as const,subjectIds:this.summary.finishOrder.slice(0,3).map(m=>m.id),startTime:end,endTime:this.summary.videoDuration}]:[];
     return {rejected:[],shots:shot ? [
       {...base,id:'chase-before',kind:'chase',startTime:0,endTime:shot.start},
       {...base,id:'split-overview',kind:'aerial',reason:'split',subjectIds:shot.subjectIds,startTime:shot.start,endTime:shot.end},
-      {...base,id:'chase-after',kind:'chase',startTime:shot.end,endTime:this.summary.videoDuration},
-    ]:[{...base,id:'chase',kind:'chase',startTime:0,endTime:this.summary.videoDuration}]};
+      {...base,id:'chase-after',kind:'chase',startTime:shot.end,endTime:end},...podium,
+    ]:[{...base,id:'chase',kind:'chase',startTime:0,endTime:end},...podium]};
   }
+  /** Set by the scene once it knows where a stage fits. */
+  podium: PodiumSite | null = null;
+  /** Seconds of introduction before the countdown, at negative times. */
+  lead = 0;
+  readonly podiumAt: number;
+  private readonly places: number[];
   readonly graph: TrackGraph;
   readonly summary: GraphPresentationSummary;
   readonly ticks: number;
@@ -53,7 +65,7 @@ export class GraphPresentationTimeline {
   private readonly insert = new PerspectiveCamera(60, 1, .1, 1000);
 
   constructor(readonly spec: GraphRaceSpec) {
-    const sim = new GraphRaceSim(spec, true), observer = new GraphRaceObserver(); this.graph = sim.graph;
+    const sim = createGraphSim(spec, true), observer = new GraphRaceObserver(); this.graph = sim.graph;
     this.ids = sim.marbles.map(m => m.id); this.edgeIds = [...this.graph.edges.keys()];
     const count = this.ids.length, rows = new Map(this.ids.map((id, row) => [id, row]));
     this.poses = new Float32Array(MAX_TICKS * count * STRIDE);
@@ -105,6 +117,8 @@ export class GraphPresentationTimeline {
     if (tick === MAX_TICKS) throw Error('Graph presentation exceeded bounded duration');
     this.ticks = tick + 1;
     this.summary = observer.summary(sim);
+    this.podiumAt = hasPodium(spec.version) ? sim.endTime + PODIUM.start : Infinity;
+    this.places = sim.marbles.map(marble => marble.place);
     this.firstFinishTime = sim.events.find(e => e.kind === 'finish')?.t ?? Infinity;
     this.crossings = new Map(this.ids.map(id => [id, sim.events.filter(e => e.marbleId === id && (e.kind === 'route-enter' || e.kind === 'merge'))]));
     this.splitShot = buildGraphSplitShot(this.graph, this.compositionTrace());
@@ -125,15 +139,17 @@ export class GraphPresentationTimeline {
     if (!Number.isFinite(time) || !Number.isFinite(duration) || duration < 0 || !Number.isSafeInteger(samples) || samples < 1)
       throw Error('Invalid graph shutter query');
     const shot = this.splitShot;
+    if (time < 0) return Array.from({ length: samples }, (_, i) => time + i * duration / samples);
+    if (this.podium && time >= this.podiumAt) return Array.from({ length: samples }, (_, i) => Math.min(this.summary.videoDuration, time + i * duration / samples));
     const start = shot && time >= shot.end ? shot.end : shot && time >= shot.start ? shot.start : 0;
-    const end = shot && time < shot.start ? shot.start : shot && time < shot.end ? shot.end : this.summary.videoDuration;
+    const end = shot && time < shot.start ? shot.start : shot && time < shot.end ? shot.end : this.podium ? this.podiumAt : this.summary.videoDuration;
     return Array.from({ length: samples }, (_, i) => Math.max(start, Math.min(end - 1e-7, time + i * duration / samples)));
   }
 
   sample(time: number, aspect: number, out = graphPresentationSample(this.spec)): GraphPresentationSample {
     if (!Number.isFinite(time) || !Number.isFinite(aspect) || aspect <= 0) throw Error('Invalid graph presentation query');
-    out.time = clamp(time, 0, this.summary.videoDuration);
-    const at = out.time / PHYSICS.dt, a = Math.min(Math.floor(at), this.ticks - 1), b = Math.min(a + 1, this.ticks - 1);
+    out.time = clamp(time, -this.lead, this.summary.videoDuration) + 0; // never minus zero
+    const at = Math.min(Math.max(0, out.time) / PHYSICS.dt, this.ticks - 1), a = Math.min(Math.floor(at), this.ticks - 1), b = Math.min(a + 1, this.ticks - 1);
     const mix = b === a ? 0 : at - a, count = this.ids.length;
     const interpolate = (array: Float32Array, first: number, second: number) => array[first] + (array[second] - array[first]) * mix;
     const position = new Vec3();
@@ -166,7 +182,13 @@ export class GraphPresentationTimeline {
     out.camera.position.set(...[0, 1, 2].map(i => interpolate(this.cameras, first + i, second + i)) as [number, number, number]);
     this.qa.fromArray(this.cameras, first + 3); this.qb.fromArray(this.cameras, second + 3);
     out.camera.quaternion.copy(this.qa).slerp(this.qb, mix).normalize();
-    out.fov = 55; out.shotId = 'chase';
+    out.fov = 55; out.shotId = 'chase'; out.stage = 'race'; out.stageAge = 0;
+    if (out.time < 0) {
+      out.stage = out.shotId = 'intro'; out.stageAge = out.time + INTRO.seconds; poseIntro(out.stageAge, aspect, out); return out;
+    }
+    if (this.podium && out.time >= this.podiumAt) {
+      out.stage = out.shotId = 'podium'; out.stageAge = out.time - this.podiumAt; posePodium(out.stageAge, aspect, this.podium, this.places, out); return out;
+    }
     const shot = this.splitShot;
     if (shot && out.time >= shot.start && out.time < shot.end) {
       const camera = this.insert, pose = graphSplitCamera(this.graph, shot, aspect);

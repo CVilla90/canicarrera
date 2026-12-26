@@ -21,6 +21,7 @@ import type { Mix } from '../audio/synth.ts';
 import { WebCodecsEncoder } from './encoder.ts';
 import type { Quality } from './quality.ts';
 import type { RenderPreset } from '../render/presets.ts';
+import { framesFor } from '../render/budget.ts';
 
 /** Pause drawing when this many frames are already queued for the encoder. */
 const QUEUE_HIGH_WATER = 10;
@@ -90,7 +91,9 @@ export async function exportRace({
   // which is what makes the progress bar honest. `trace` is on because the
   // soundtrack is built from the same run — one simulation, two consumers.
   const summary = scene.timeline?.summary ?? simulateRace(spec, audio !== null);
-  const totalFrames = Math.max(1, Math.round(summary.videoDuration * quality.fps));
+  // The introduction, when there is one, is drawn at negative race times.
+  const lead = scene.lead;
+  const totalFrames = framesFor(quality, summary.videoDuration + lead);
 
   onProgress?.({
     phase: 'preparing',
@@ -151,7 +154,7 @@ export async function exportRace({
         secondsLeft: null,
         queuePressure: 0,
       });
-      const score = buildRaceScore(spec, summary, { genre: audio.genre });
+      const score = buildRaceScore(spec, summary, { genre: audio.genre, lead });
       const buffer = await renderScore(score, audio);
       if (signal?.aborted) throw new ExportAborted();
       await encodeAudioBuffer(buffer, audioEncoder);
@@ -164,7 +167,7 @@ export async function exportRace({
     // frame of the previous shot so the two unrelated views stay independent.
     const cutKeys = new Set<number>();
     for (const shot of scene.timeline?.plan?.shots.slice(1) ?? []) {
-      const cut = Math.ceil(shot.startTime * quality.fps - 1e-7);
+      const cut = Math.ceil((shot.startTime + lead) * quality.fps - 1e-7);
       cutKeys.add(cut - 1); cutKeys.add(cut);
     }
     let lastReport = 0;
@@ -172,7 +175,7 @@ export async function exportRace({
     for (let frame = 0; frame < totalFrames; frame++) {
       if (signal?.aborted) throw new ExportAborted();
 
-      scene.renderFrameAt(frame * frameDuration, frameDuration);
+      scene.renderFrameAt(frame * frameDuration - lead, frameDuration);
 
       const videoFrame = new VideoFrame(canvas, {
         timestamp: Math.round((frame * 1_000_000) / quality.fps),

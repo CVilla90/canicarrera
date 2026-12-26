@@ -2,6 +2,9 @@
 import { AdditiveBlending,Group,Mesh,MeshBasicMaterial,TorusGeometry,Vector3 } from 'three';
 import type { Track } from '@shared/track.ts';
 import type { Palette } from '@shared/palette.ts';
+import { Vec3 } from '@shared/vec3.ts';
+import { buildFinishLine } from './FinishLine.ts';
+import { ROAD_HALF_WIDTH,roadPoint } from './TrackPresentation.ts';
 export function buildTrackFurniture(track:Track,palette:Palette):Group {
   const group=new Group();group.name='track-markers-and-gates';
   const place=(mesh:Mesh,s:number)=>{const f=track.table.frameAt(s);mesh.position.set(f.p.x,f.p.y,f.p.z);
@@ -19,9 +22,15 @@ export function buildTrackFurniture(track:Track,palette:Palette):Group {
   }
   const start=new Mesh(new TorusGeometry(track.tubeRadius+.3,.09,10,44),new MeshBasicMaterial({color:palette.star,transparent:true,opacity:.55}));
   start.name='start-gate';place(start,.4);
-  const finish=new Mesh(new TorusGeometry(track.tubeRadius+.42,.14,12,48),new MeshBasicMaterial({color:palette.finish}));
-  finish.name='finish-arch';place(finish,track.finishS);
-  const halo=new Mesh(new TorusGeometry(track.tubeRadius+.42,.42,12,48),new MeshBasicMaterial({color:palette.finish,transparent:true,opacity:.14,blending:AdditiveBlending,depthWrite:false}));
+  const road=palette.trackStyle==='road',radius=track.tubeRadius,point=new Vec3();
+  group.add(buildFinishLine({frame:track.table.frameAt(track.finishS),radius:radius+.42,colors:[palette.ringA,palette.ringB],surface:(across,along,lift)=>{
+    const f=track.table.frameAt(track.finishS+along);
+    if(road)return roadPoint(f,radius,across*(ROAD_HALF_WIDTH-.02),lift);
+    // Bowls and tubes: the line climbs both walls.
+    const angle=across*1.2,reach=radius-lift;
+    return point.copy(f.p).addScaled(f.d,Math.cos(angle)*reach).addScaled(f.side,Math.sin(angle)*reach);
+  }}));
+  const halo=new Mesh(new TorusGeometry(track.tubeRadius+.42,.42,12,48),new MeshBasicMaterial({color:palette.finish,transparent:true,opacity:.07,blending:AdditiveBlending,depthWrite:false}));
   halo.name='finish-halo';place(halo,track.finishS);
   return group;
 }

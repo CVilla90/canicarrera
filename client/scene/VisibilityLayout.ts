@@ -5,8 +5,8 @@ import { PHYSICS } from '@shared/spec.ts';
 import type { PresentationTimeline } from './PresentationTimeline.ts';
 import { insertCamera, roadTimeline, type Shot, type ShotValidator } from './CameraDirector.ts';
 
-export function sceneShotValidator(timeline: PresentationTimeline, roots: Object3D[],
-  protectedIntervals: readonly { startS: number; endS: number }[] = []) {
+/** Everything in these groups that really blocks the view. */
+export function solidMeshes(roots: readonly Object3D[]): Mesh[] {
   const meshes: Mesh[] = [];
   for (const root of roots) {
     root.updateWorldMatrix(true, true);
@@ -18,11 +18,18 @@ export function sceneShotValidator(timeline: PresentationTimeline, roots: Object
       meshes.push(object);
     });
   }
+  return meshes;
+}
+
+/** `known` saves building the same geometry index twice. */
+export function sceneShotValidator(timeline: PresentationTimeline, roots: Object3D[],
+  protectedIntervals: readonly { startS: number; endS: number }[] = [], known?: StaticVisibility) {
+  const meshes = solidMeshes(roots);
   // Hollow or sprawling shapes are only ever hit by their real faces.
   const boxes = meshes.filter(mesh => !('isInstancedMesh' in mesh) && !mesh.userData.hollow && mesh.geometry.attributes.position.count < 1000)
     .map(mesh => new Box3().setFromObject(mesh).expandByScalar(.35));
   const camera = new PerspectiveCamera(58, 16 / 9, .1, 900);
-  const visibility = new StaticVisibility(meshes), projected = new Vector3();
+  const visibility = known ?? new StaticVisibility(meshes), projected = new Vector3();
   const blocked = (from: Vector3, to: Vector3, endMargin = .01) => visibility.blocked(from, to, endMargin);
   const validate: ShotValidator = (shot: Shot): boolean => {
     validate.reason = undefined;
