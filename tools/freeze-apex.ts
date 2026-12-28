@@ -16,5 +16,5 @@ const fixtures = cases.map(([seed, options]) => {
   const spec = generateSpec(seed, options), summary = simulate(spec);
   return {seed, options, spec, finishOrder:summary.finishOrder, metrics:summary.metrics, videoDuration:summary.videoDuration};
 });
-writeFileSync('tools/fixtures/apex-v3-matrix.json', JSON.stringify(fixtures,null,2)+'\n',{flag:'wx'});
+writeFileSync('tests/fixtures/apex-v3-matrix.json', JSON.stringify(fixtures,null,2)+'\n',{flag:'wx'});
 console.log(`Saved ${fixtures.length} expanded legacy fixtures.`);

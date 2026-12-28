@@ -15,7 +15,7 @@ restartable checkpoint for another person or coding assistant.
 | `client/export/` | Capability measurement, offline frame loop, WebCodecs, and MP4 output. |
 | `client/ui/` | React broadcast HUD and panels. |
 | `server/` | Express API, race curation/registry, static build hosting, and telemetry. |
-| `tools/run-tests.ts` | Framework-free deterministic and arithmetic regression suite. Suites are listed in `tools/test-suites.ts`; `npx tsx tools/run-test-part.ts <names>` runs some of them, so parts can run side by side. |
+| `tests/run-tests.ts` | Framework-free deterministic and arithmetic regression suite. Suites are listed in `tests/test-suites.ts`; `npx tsx tests/run-test-part.ts <names>` runs some of them, so parts can run side by side. |
 
 The central dependency direction is `shared -> consumers`. Scene or UI code may
 read a race; it must not feed cosmetic state back into the simulator.
@@ -235,7 +235,7 @@ Ordinary scenery uses the deterministic layout/clearance pass in
    when footprint + corridor + sampling margin would intersect.
 4. Candidates are anchored along the complete run and use the race seed with
    `COSMETIC.props`. Do not substitute a literal seed or simulation stream.
-5. `tools/run-tests.ts` checks determinism, budget fulfilment, and minimum
+5. `tests/run-tests.ts` checks determinism, budget fulfilment, and minimum
    clearance across all surface biomes.
 
 When adding an ordinary prop kind, update its geometry footprint in

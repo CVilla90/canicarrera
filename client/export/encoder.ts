@@ -5,7 +5,7 @@
  * hands the work to the machine's hardware H.264 encoder. The interface exists
  * because tier C (browsers with no `VideoEncoder`, notably Firefox on Android)
  * needs a WASM encoder that plugs in here without the export loop learning
- * about it. See `HANDOFF.md` for what tier C still needs.
+ * about it. See `docs/history/HANDOFF.md` for what tier C still needs.
  */
 import { Muxer, ArrayBufferTarget } from 'mp4-muxer';
 import type { AudioTrackConfig } from '../audio/render.ts';

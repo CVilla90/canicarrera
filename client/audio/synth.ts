@@ -89,7 +89,7 @@ export interface AudioBuses {
  * so the cache stays at a handful of buffers per voice.
  *
  * ⚠️ Those timings were measured in a **hidden** tab, which this project has
- * already been bitten by twice (see `HANDOFF.md`). Treat the 4.6x ratio as
+ * already been bitten by twice (see `docs/history/HANDOFF.md`). Treat the 4.6x ratio as
  * solid — both sides were measured the same way — and the absolute seconds as an
  * upper bound.
  */

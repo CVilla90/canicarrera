@@ -26,6 +26,6 @@
       "@client/*": ["./client/*"]
     }
   },
-  "include": ["shared", "client", "server", "tools", "vite.config.ts"],
+  "include": ["shared", "client", "server", "tests", "tools", "vite.config.ts"],
   "exclude": ["node_modules", "dist", "legacy"]
 }

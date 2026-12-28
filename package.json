@@ -27,7 +27,7 @@
     "freeze:public": "tsx tools/freeze-public.ts",
     "start": "node dist/server/index.js",
     "check": "tsc --noEmit",
-    "test": "tsx tools/run-tests.ts"
+    "test": "tsx tests/run-tests.ts"
   },
   "dependencies": {
     "express": "^5.2.1",

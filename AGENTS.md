@@ -9,8 +9,8 @@ vendor, editor, shell extension, or private conversation history is assumed.
 1. `README.md` — product and architecture overview.
 2. `docs/CURRENT_WORK.md` — latest checkpoint, verification, and next safe step.
 3. `docs/DEVELOPMENT.md` — durable engineering and QA conventions.
-4. `HANDOFF.md` — detailed history, measurements, and older decisions.
-5. `PLAN.md` — product strategy and longer roadmap.
+4. `docs/PLAN.md` — product strategy and longer roadmap.
+5. `docs/history/` — older checkpoints, measurements, and decisions.
 
 When these disagree about current implementation status, prefer
 `docs/CURRENT_WORK.md`, then confirm against the code and `git status`.
@@ -20,6 +20,8 @@ When these disagree about current implementation status, prefer
 - This folder is its own Git repository. Run project commands from
   `Canicarrera/`, not from the parent Brainstorm workspace.
 - Use the scripts in `package.json`; do not invent a second build or test path.
+- Checks live in `tests/`, listed in `tests/test-suites.ts`; captures and
+  measurements live in `tools/`.
 - Standard verification is `npm run check`, `npm test`, and `npm run build`.
 - On Windows PowerShell, use `npm.cmd` if script policy blocks `npm.ps1`.
 - The worktree may already contain valuable uncommitted work. Inspect
@@ -52,7 +54,8 @@ When these disagree about current implementation status, prefer
 - After a meaningful checkpoint, update `docs/CURRENT_WORK.md` with behavior,
   files touched, tests run, open risks, and the next restart point.
 - Update `docs/DEVELOPMENT.md` only for conventions that should remain true
-  across many checkpoints. Keep historical detail in `HANDOFF.md`.
+  across many checkpoints. Move finished checkpoints and plans to
+  `docs/history/`.
 - Make focused edits. If another contributor has touched the same file, preserve
   their work and document the overlap.
 - A checkpoint is complete only when typecheck and relevant tests pass. Run the

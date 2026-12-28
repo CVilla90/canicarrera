@@ -358,7 +358,7 @@ async function runUiExport(cdp, options) {
   await waitFor(
     cdp,
     `Array.from(document.querySelectorAll('button')).some((button) => /^(export mp4|exportar mp4)$/i.test((button.textContent || '').trim()))`,
-    10_000,
+    40_000,   // the results wait for the whole podium scene
     'results export button',
   );
   await evaluate(cdp, `(() => {

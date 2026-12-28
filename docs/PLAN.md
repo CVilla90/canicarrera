@@ -9,7 +9,7 @@
 > `docs/CURRENT_WORK.md`; older estimates below are historical, not current quotes.
 
 > **Status (2026-09-04): Stage 0 is built and working locally — read
-> [`HANDOFF.md`](HANDOFF.md) first.** The proof of concept described below now
+> [`HANDOFF.md`](history/HANDOFF.md) first.** The proof of concept described below now
 > lives in `legacy/`. Everything in §2 (client-side render + WebCodecs export),
 > §2.1 (pre-sim curation), §3 (determinism) and §4.3 W1–W9 + W11 is implemented
 > and tested. Audio, biome geometry, characters, mobile HUD improvements, and
@@ -506,7 +506,7 @@ that reads it can wait, the writing of it cannot.
 > bill. The replacement is the **client-side quality ladder**: render presets
 > (bloom, IBL, physical materials, 2x supersampling, accumulation motion blur)
 > chosen by a **time budget** the user picks, all running on their GPU at $0 to
-> us. Built and shipped; see `HANDOFF.md`. Everything below about Playwright,
+> us. Built and shipped; see `history/HANDOFF.md`. Everything below about Playwright,
 > SwiftShader, ffmpeg, Object Storage and per-video quotas is **retained for
 > the record only**. Audio remains live and is the next thing to build.
 
@@ -523,7 +523,7 @@ that reads it can wait, the writing of it cannot.
 > design, and it held: procedural Web Audio, one scheduler for both the live
 > `AudioContext` and the export `OfflineAudioContext`, a cosmetic RNG stream, the
 > drop bar-locked to lights-out. Two things the design did not anticipate are
-> recorded in `HANDOFF.md`: the cost of an offline render is **graph size, not
+> recorded in `history/HANDOFF.md`: the cost of an offline render is **graph size, not
 > DSP** (so percussion is pre-baked into buffers, one node per hit), and
 > `setTimeout` backpressure in the audio encoder **hangs a background tab**.
 > **Commentary is still not built** — the clip pool below remains the plan.

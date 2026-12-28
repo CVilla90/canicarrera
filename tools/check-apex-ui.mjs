@@ -43,8 +43,8 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
     assert.match(asset.headers.get('cache-control'),/immutable/);
     passed('built HTML and immutable hashed assets are served by production');
 
-    const fixtures=[...JSON.parse(await readFile(new URL('./fixtures/apex-v3-matrix.json',import.meta.url),'utf8')),
-      ...JSON.parse(await readFile(new URL('./fixtures/public-race-matrix.json',import.meta.url),'utf8'))];
+    const fixtures=[...JSON.parse(await readFile(new URL('../tests/fixtures/apex-v3-matrix.json',import.meta.url),'utf8')),
+      ...JSON.parse(await readFile(new URL('../tests/fixtures/public-race-matrix.json',import.meta.url),'utf8'))];
     for(const fixture of fixtures) {
       const result=await post({seed:fixture.seed,...fixture.options});assert.equal(result.status,200);
       assert.deepEqual(result.body.spec,fixture.spec);assert.deepEqual(result.body.metrics,fixture.metrics);
@@ -111,16 +111,16 @@ export async function checkApexUi(page,browser,url,outputDir,{evaluate,waitFor,d
       await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(oldSeed)} && window.__canicarrera?.isRunning`,120000,'configured race');
       const configured=await state();assert.equal(configured.spec.palette,'grandprix');assert.equal(configured.spec.archetype,'circuito');
-      assert.equal(configured.spec.generator,8);assert.equal(configured.theme,'desierto');assert.equal(configured.billboard,null);
+      assert.equal(configured.spec.generator,10);assert.equal(configured.theme,'desierto');assert.equal(configured.billboard,null);
       passed(`${width}px setup: GP default, explicit Random/legacy choices, Cancel, and configured start`);
       await click('nueva carrera|new race');
       assert.deepEqual(await evaluate(page,`[...document.querySelectorAll('input[name="race-world"]')].map(o=>o.value)`),['','space','selvaoscura','jungla','desierto','glaciar','magma','grandprix']);
       await select('race-world','space');await select('race-track','bifurcacion');await select('race-music','magma');
       const beforeBranch=(await state()).spec.seed;await click('^iniciar carrera$|^start race$');
       await waitFor(page,`window.__canicarrera?.spec?.seed!==${JSON.stringify(beforeBranch)} && window.__canicarrera?.isRunning`,120000,'configured public branch');
-      const branch=await state();assert.equal(branch.spec.version,4);assert.equal(branch.spec.generator,9);assert.equal(branch.spec.archetype,'bifurcacion');assert.equal(branch.spec.palette,'space');
+      const branch=await state();assert.equal(branch.spec.version,6);assert.equal(branch.spec.generator,11);assert.equal(branch.spec.archetype,'bifurcacion');assert.equal(branch.spec.palette,'space');
       await click('^copiar enlace$|^copy link$');const branchLink=await evaluate(page,'navigator.clipboard.readText()');
-      assert.equal(new URL(branchLink).searchParams.get('g'),'9');
+      assert.equal(new URL(branchLink).searchParams.get('g'),'11');
       await boot(branchLink);assert.deepEqual(await state(),branch);
       await page.call('Network.setBlockedURLs',{urls:[`${origin}/api/race`]});await boot(branchLink);assert.deepEqual(await state(),branch);
       await page.call('Network.setBlockedURLs',{urls:[]});

@@ -6,7 +6,7 @@
  * later. Pulling three.js in here would drag a renderer into the simulator.
  *
  * Only `+ - * / sqrt` are used, which IEEE-754 guarantees bit-identically
- * across engines — see PLAN.md §3.4.
+ * across engines — see docs/PLAN.md §3.4.
  */
 export class Vec3 {
   constructor(
