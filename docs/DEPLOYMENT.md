@@ -68,6 +68,15 @@ The public page serves the same bundle that was tested locally. Checked there: h
 Space (0.8 s) and Dark Forest (3.2 s) races, the map menu and both maps at 390x844 and 1280x720.
 Still open: a physical phone, Safari, an export from the public page, and the machine size.
 
+## 2026-12-27 — five living worlds, music and twelve rivals published
+
+Same way as on December 25, with the user's approval. `main` moved from `a91aaa5` to `867b519`. The
+Agent merged it without conflicts, kept the preview settings, and reported types, build and a clean
+tree. `publish_app` finished with "success" in about a minute. The public scripts, styles and one
+music file are identical to the ones tested locally, and the public API makes a race in all seven worlds
+(0.6 to 2.1 s). Looked at in desktop Chrome: an old Desert link and a new Magma race.
+Still open: a physical phone, Safari, an export from the public page, and the machine size.
+
 ## Manual controls, no paid Agent
 
 1. Open Replit's Git pane and pull `origin/main` from `CVilla90/canicarrera`.
